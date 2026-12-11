@@ -13,6 +13,11 @@ public:
     {
         sampleRate = rate;
         latency = 0;
+        // Reset stato che non ha prepare dedicato.
+        for (auto& ring : align) ring = {};
+        position = 0;
+        hpf = {}; tone = {}; lfo = {};
+        // Preparazione con cache coefficienti (oversampled rate per modalità).
         for (size_t i = 0; i < oversampling.size(); ++i)
         {
             oversampling[i] = std::make_unique<juce::dsp::Oversampling<float>>
@@ -20,10 +25,13 @@ public:
             oversampling[i]->initProcessing (1);
             delays[i] = (int) std::lround (oversampling[i]->getLatencyInSamples());
             latency = std::max (latency, delays[i]);
+            const auto osRate = rate * (i + 1);
+            for (size_t c = 0; c < 2; ++c)
+            {
+                post[i][c].prepare (analog::tdPostHz, osRate);
+                clipping[i][c].prepare (osRate);
+            }
         }
-        for (auto& ring : align) ring = {};
-        position = 0;
-        hpf = {}; tone = {}; lfo = {}; clipping = {}; post = {};
     }
     int getLatency() const noexcept { return latency; }
     std::array<float, 2> process (std::array<float, 2> input, const Values& p) noexcept
@@ -52,7 +60,7 @@ public:
                     const auto rate = sampleRate * (double) up.getNumSamples();
                     const auto x = clipping[selected][c].process (up.getSample ((int) c, (int) n), gain, rate);
                     up.setSample ((int) c, (int) n,
-                        post[selected][c].low ((float) x, analog::tdPostHz, rate));
+                        post[selected][c].low ((float) x));
                 }
             oversampling[selected]->processSamplesDown (block);
             for (size_t c = 0; c < 2; ++c)

@@ -59,17 +59,31 @@ public:
     std::array<float, 2> process (std::array<float, 2> input, const Values& p) noexcept
     {
         ++sampleClock;
+        enabled = p[dl_active] > 0.001f;
         const auto trails = p[dl_trails] > 0.5f;
+        const auto activeOrTrails = enabled || trails;
+
         const auto k = 1.0f - std::exp (-1.0f / (0.015f * (float) sampleRate));
-        wetGate += k * ((enabled || trails ? 1.0f : 0.0f) - wetGate);
+        wetGate += k * ((activeOrTrails ? 1.0f : 0.0f) - wetGate);
         if (! enabled && ! trails && wetGate < 0.00001f)
         {
             for (auto& line : lines) line.reset();
             feedback = {}; filter = {}; feedbackLow = {}; feedbackHigh = {};
         }
+
+        // Mantieni sempre LFO caldi per riattivazione pulita.
         lfo.advance (logMap (0.1f, 8, p[dl_mod_speed]*0.01f), sampleRate);
-        // RND non dipende da S: generatore separato a frequenza fissa.
         randomLfo.advance (0.7f, sampleRate);
+
+        // Bypass cheap: se non enabled e non trails, salta tutto il BBD.
+        if (! activeOrTrails)
+        {
+            const auto kill = (int) std::lround (p[dl_kill_dry]);
+            const auto dryL = (kill == 1 || kill == 2) ? 1.0f : 1.0f; // dl_active=0 → 1
+            const auto dryR = (kill == 2 || kill == 3) ? 1.0f : 1.0f;
+            return { input[0]*dryL, input[1]*dryR };
+        }
+
         std::array<float, 2> wet {};
         for (size_t c = 0; c < 2; ++c)
         {
@@ -92,7 +106,6 @@ public:
                     case 0: ms += 5.0f * p[dl_mod_depth]*0.01f * lfo.value (0); break;
                     case 1:
                     {
-                        // Pattern provvisori: il manuale documenta tre posizioni, non gli intervalli.
                         constexpr float patterns[3][4] { { 0, 7, 0, -5 }, { 0, 12, 7, 12 }, { 0, -12, 0, 12 } };
                         const auto pattern = std::clamp ((int) (p[dl_mod_speed] * 0.03f), 0, 2);
                         const auto step = std::min (3, (int) ((sampleClock % (uint64_t) (sampleRate * 2))
@@ -109,7 +122,6 @@ public:
             repeats += 0.35f * p[dl_tap_hold_fb];
             if (! enabled)
             {
-                // In bypass nessuna auto-oscillazione infinita: trimmer alto = coda più lunga.
                 const auto trim = p[side ? dl_trim_trails_l : dl_trim_trails_r];
                 repeats = std::min (0.995f, std::pow (std::min (repeats, 0.98f), 1.0f / trim));
             }

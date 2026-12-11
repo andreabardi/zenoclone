@@ -55,10 +55,22 @@ private:
 struct OnePole
 {
     float state = 0;
+    float k = 0;
+    void prepare (float hz, double rate) noexcept
+    {
+        k = 1.0f - std::exp (-2.0f * pi * std::min (hz, (float) rate * 0.45f) / (float) rate);
+    }
+    // Ottimizzato: usa k precalcolato.
+    float low (float x) noexcept
+    {
+        state += k * (x - state);
+        return state;
+    }
+    // Backward-compat: calcola k al volo (per call site non migrati).
     float low (float x, float hz, double rate) noexcept
     {
-        const auto k = 1.0f - std::exp (-2.0f * pi * std::min (hz, (float) rate * 0.45f) / (float) rate);
-        state += k * (x - state);
+        const auto k2 = 1.0f - std::exp (-2.0f * pi * std::min (hz, (float) rate * 0.45f) / (float) rate);
+        state += k2 * (x - state);
         return state;
     }
 };

@@ -18,6 +18,7 @@ public:
     }
     std::array<float, 2> process (std::array<float, 2> input, const Values& p) noexcept
     {
+        const auto active = p[wf_active] > 0.001f;
         auto depth = p[wf_depth]*0.01f, speed = p[wf_speed], mix = p[wf_mix]*0.01f;
         const auto expression = p[exp_wf_value]*0.01f, enabled = p[exp_wf_enable];
         switch ((int) std::lround (p[exp_wf_assign]))
@@ -30,6 +31,11 @@ public:
         for (size_t i = 0; i < 3; ++i)
             stereoWeights[i] += (1.0f - std::exp (-1.0f / (0.015f * (float) sampleRate)))
                 * (((int) std::lround (p[wf_stereo_mode]) == (int) i ? 1.0f : 0.0f) - stereoWeights[i]);
+        if (! active)
+        {
+            // Bypass cheap: niente BBD, mantieni LFO e pesi caldi per riattivazione pulita.
+            return input;
+        }
         std::array<float, 2> output {};
         for (size_t c = 0; c < 2; ++c)
         {
@@ -45,7 +51,7 @@ public:
             const auto blend = lerp (input[c], wet, mix);
             const auto dw = c == 0 ? wet : input[c];
             const auto effected = lerp (blend, dw, stereoWeights[1]) * db (p[wf_out_level]);
-            output[c] = lerp (input[c], effected, p[wf_active]);
+            output[c] = effected; // active=1 → niente lerp finale
         }
         return output;
     }
