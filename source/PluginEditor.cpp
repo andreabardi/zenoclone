@@ -220,7 +220,7 @@ void ZenocloneAudioProcessorEditor::resized()
     presets.setBounds (278, 18, 245, 28);
     loadButton.setBounds (534, 18, 52, 28); saveButton.setBounds (592, 18, 52, 28);
     scale.setBounds (845, 18, 74, 28); rearButton.setBounds (932, 18, 219, 28);
-    learnGlobal.setBounds (1158, 18, 38, 28); // accanto a rear button
+    learnGlobal.setBounds (906, 18, 38, 28); // tra scale e rear button, visibile
     learnWF.setBounds (366, 126, 115, 27); learnDL.setBounds (489, 126, 115, 27);
     for (auto& c : controls)
         if (c)
