@@ -10,7 +10,11 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void setRearVisible (bool);
+    void showCCClearMenu (zeno::Param, const juce::MouseEvent&);
 private:
+    // Forward declaration per static method
+    struct LearnClickHandler;
+    static std::unique_ptr<LearnClickHandler> makeLearnHandler (ZenocloneAudioProcessorEditor&, zeno::Param);
     struct Control
     {
         juce::Label label;
@@ -36,7 +40,7 @@ private:
     std::array<std::unique_ptr<Control>, zeno::parameterCount> controls;
     juce::ComboBox presets, scale;
     juce::TextButton rearButton { "Rear & Trimmers" }, saveButton { "Save" }, loadButton { "Load" };
-    juce::TextButton learnWF { "Learn WF" }, learnDL { "Learn DL" };
+    juce::TextButton learnGlobal { "LEARN" }, learnWF { "Learn WF" }, learnDL { "Learn DL" };
     zenui::FootSwitch tap { "TAP" }, delay { "DL" }, waterfall { "WF" },
         gain { "HG / F" }, drive { "TD" };
     juce::Label status;
@@ -44,5 +48,26 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String fileError;
     bool rearOpen = false;
+    // Helper per gestire click su controlli in learn mode (accede a membri private)
+    struct LearnClickHandler : public juce::MouseListener
+    {
+        ZenocloneAudioProcessorEditor& editor;
+        zeno::Param paramId;
+        LearnClickHandler (ZenocloneAudioProcessorEditor& e, zeno::Param id) : editor (e), paramId (id) {}
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            if (event.mods.isRightButtonDown())
+                editor.showCCClearMenu (paramId, event);
+            else if (editor.processorRef.learnTargetParam.load() == -2)
+                editor.processorRef.learnTargetParam.store ((int) paramId);
+        }
+        void mouseUp (const juce::MouseEvent&) override {}
+        void mouseDrag (const juce::MouseEvent&) override {}
+        void mouseDoubleClick (const juce::MouseEvent&) override {}
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override {}
+        void mouseEnter (const juce::MouseEvent&) override {}
+        void mouseExit (const juce::MouseEvent&) override {}
+        void mouseMove (const juce::MouseEvent&) override {}
+    };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZenocloneAudioProcessorEditor)
 };

@@ -49,10 +49,17 @@ public:
     void applyFactoryPreset (size_t index);
     bool loadState (const void* data, int sizeInBytes);
     void requestTap() noexcept { tapRequests.fetch_add (1, std::memory_order_relaxed); }
-    // MIDI Learn viene completato sul message thread, mai notificando APVTS dal callback.
+
+    // MIDI Learn Globale: -1 = inattivo, altrimenti indice parametro (0..parameterCount-1)
+    std::atomic<int> learnTargetParam { -1 };
+    // Mapping CC -> parametro per tutti i 56 parametri
+    std::array<std::atomic<int>, zeno::parameterCount> midiCCMap {};
+
+    // MIDI Learn legacy (solo EXP WF/DL) - mantenuto per compatibilità
     std::atomic<int> learnTarget { -1 }, learnedCC { -1 };
     std::array<std::atomic<int>, 2> expressionCC { -1, -1 };
     std::array<std::atomic<float>, 2> midiExpression { -1, -1 };
+
     std::atomic<float> inputPeak { 0 }, outputPeak { 0 }, wfPhase { 0 }, tapPhase { 0 };
     std::atomic<bool> stateRejected { false };
 

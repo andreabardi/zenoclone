@@ -12,7 +12,10 @@ ZenocloneAudioProcessor::ZenocloneAudioProcessor()
       parameters (*this, nullptr, "ZenocloneState", zeno::makeLayout())
 {
     for (size_t i = 0; i < zeno::parameterCount; ++i)
+    {
         raw[i] = parameters.getRawParameterValue (zeno::specs[i].id);
+        midiCCMap[i].store (-1, std::memory_order_relaxed);
+    }
 }
 ZenocloneAudioProcessor::~ZenocloneAudioProcessor() = default;
 const juce::String ZenocloneAudioProcessor::getName() const { return JucePlugin_Name; }
@@ -95,6 +98,45 @@ void ZenocloneAudioProcessor::process (juce::AudioBuffer<float>& buffer, juce::M
             // Nessun MidiMessage con storage dinamico: ignora anche SysEx senza copiarli.
             if (metadata.numBytes != 3 || (metadata.data[0] & 0xf0) != 0xb0) continue;
             const int cc = metadata.data[1];
+            const int midiVal = metadata.data[2];
+
+            // --- MIDI Learn Globale ---
+            const auto learnParam = learnTargetParam.load (std::memory_order_relaxed);
+            if (learnParam >= 0 && learnParam < (int) zeno::parameterCount)
+            {
+                midiCCMap[(size_t) learnParam].store (cc, std::memory_order_relaxed);
+                learnTargetParam.store (-1, std::memory_order_relaxed);
+            }
+
+            // Applica CC ai parametri mappati
+            for (size_t i = 0; i < zeno::parameterCount; ++i)
+            {
+                if (midiCCMap[i].load (std::memory_order_relaxed) == cc)
+                {
+                    const auto& spec = zeno::specs[i];
+                    float normVal = (float) midiVal * (1.0f / 127.0f);
+                    // Converte da 0..1 al range del parametro
+                    float paramVal;
+                    if (spec.kind == zeno::Kind::choice)
+                    {
+                        // Conta le scelte dalla stringa (separate da |)
+                        int choiceCount = 1;
+                        for (const char* p = spec.choices; *p; ++p)
+                            if (*p == '|') ++choiceCount;
+                        paramVal = normVal * (float) (choiceCount - 1);
+                    }
+                    else
+                        paramVal = spec.min + normVal * (spec.max - spec.min);
+                    
+                    if (auto* param = parameters.getParameter (spec.id))
+                    {
+                        param->setValueNotifyingHost (param->convertTo0to1 (paramVal));
+                        midiChanged = true;
+                    }
+                }
+            }
+
+            // --- MIDI Learn Legacy (EXP WF/DL) ---
             const auto learn = learnTarget.load (std::memory_order_relaxed);
             if (learn >= 0 && learn < 2)
             {
@@ -105,7 +147,7 @@ void ZenocloneAudioProcessor::process (juce::AudioBuffer<float>& buffer, juce::M
             for (size_t c = 0; c < 2; ++c)
                 if (expressionCC[c].load (std::memory_order_relaxed) == cc)
                 {
-                    const auto value = (float) metadata.data[2] * (100.0f / 127.0f);
+                    const auto value = (float) midiVal * (100.0f / 127.0f);
                     midiExpression[c].store (value, std::memory_order_relaxed);
                     values[c == 0 ? zeno::exp_wf_value : zeno::exp_dl_value] = value;
                     midiChanged = true;
@@ -149,6 +191,9 @@ void ZenocloneAudioProcessor::getStateInformation (juce::MemoryBlock& destinatio
     state.setProperty ("tapped", savedTapped.load(), nullptr);
     state.setProperty ("midiWF", expressionCC[0].load(), nullptr);
     state.setProperty ("midiDL", expressionCC[1].load(), nullptr);
+    // Salva midiCCMap come array
+    for (size_t i = 0; i < zeno::parameterCount; ++i)
+        state.setProperty ("midiCC_" + juce::String (i), midiCCMap[i].load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destination);
 }
 bool ZenocloneAudioProcessor::loadState (const void* data, int bytes)
@@ -181,6 +226,9 @@ bool ZenocloneAudioProcessor::loadState (const void* data, int bytes)
     const int ccWF = state.getProperty ("midiWF", -1), ccDL = state.getProperty ("midiDL", -1);
     if (! std::isfinite (beat) || beat < 80 || beat > 2400 || flags < 0 || flags > 3
         || ccWF < -1 || ccWF > 127 || ccDL < -1 || ccDL > 127) return reject();
+    // Ripristina midiCCMap
+    for (size_t i = 0; i < zeno::parameterCount; ++i)
+        midiCCMap[i].store ((int) state.getProperty ("midiCC_" + juce::String (i), -1), std::memory_order_relaxed);
     // TAP è un evento, non uno stato da riattivare al richiamo.
     for (auto child : state)
         if (child.getProperty ("id").toString() == "dl_tap_trigger") child.setProperty ("value", 0, nullptr);

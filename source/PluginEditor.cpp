@@ -20,7 +20,7 @@ ZenocloneAudioProcessorEditor::ZenocloneAudioProcessorEditor (ZenocloneAudioProc
     addAndMakeVisible (canvas);
     canvas.setInterceptsMouseClicks (false, true);
     for (auto* component : std::initializer_list<juce::Component*> {
-             &presets, &scale, &rearButton, &saveButton, &loadButton, &learnWF, &learnDL,
+             &presets, &scale, &rearButton, &saveButton, &loadButton, &learnGlobal, &learnWF, &learnDL,
              &tap, &delay, &waterfall, &gain, &drive, &status })
         canvas.addAndMakeVisible (component);
     for (size_t i = 0; i < presetNames.size(); ++i) presets.addItem (presetNames[i], (int) i+1);
@@ -41,6 +41,11 @@ ZenocloneAudioProcessorEditor::ZenocloneAudioProcessorEditor (ZenocloneAudioProc
     rearButton.onClick = [this] { setRearVisible (rearButton.getToggleState()); };
     saveButton.onClick = [this] { chooseStateFile (true); };
     loadButton.onClick = [this] { chooseStateFile (false); };
+    learnGlobal.onClick = [this] {
+        const auto current = processorRef.learnTargetParam.load();
+        processorRef.learnTargetParam.store (current >= 0 ? -1 : -2); // -2 = waiting for param selection
+    };
+    learnGlobal.setTooltip ("MIDI Learn Globale: clicca, poi muovi un controllo, poi invia CC dal controller");
     learnWF.onClick = [this] { processorRef.learnTarget.store (processorRef.learnTarget.load() == 0 ? -1 : 0); };
     learnDL.onClick = [this] { processorRef.learnTarget.store (processorRef.learnTarget.load() == 1 ? -1 : 1); };
     tap.shortPress = [this] { processorRef.requestTap(); };
@@ -123,7 +128,7 @@ void ZenocloneAudioProcessorEditor::addControl (Param id, const juce::String& ti
     c->label.setJustificationType (rear ? juce::Justification::centredLeft : juce::Justification::centred);
     c->label.setColour (juce::Label::textColourId,
                        rear || id == dl_sub_l || id == dl_sub_r || id == dl_filter
-                            || (id >= wf_wave && id <= wf_mix) ? cream : ink);
+                                || (id >= wf_wave && id <= wf_mix) ? cream : ink);
     canvas.addChildComponent (c->label);
     const auto& spec = specs[id];
     if (spec.kind == Kind::choice)
@@ -134,6 +139,7 @@ void ZenocloneAudioProcessorEditor::addControl (Param id, const juce::String& ti
         canvas.addChildComponent (*c->choice);
         c->choiceLink = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
             (processorRef.parameters, spec.id, *c->choice);
+        c->choice->addMouseListener (makeLearnHandler (*this, id).release(), true);
     }
     else if (spec.kind == Kind::boolean || spec.kind == Kind::trigger)
     {
@@ -142,6 +148,7 @@ void ZenocloneAudioProcessorEditor::addControl (Param id, const juce::String& ti
         canvas.addChildComponent (*c->toggle);
         c->toggleLink = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>
             (processorRef.parameters, spec.id, *c->toggle);
+        c->toggle->addMouseListener (makeLearnHandler (*this, id).release(), true);
     }
     else
     {
@@ -149,7 +156,7 @@ void ZenocloneAudioProcessorEditor::addControl (Param id, const juce::String& ti
         auto& slider = *c->slider;
         slider.setSliderStyle (rear ? juce::Slider::LinearHorizontal : juce::Slider::RotaryHorizontalVerticalDrag);
         slider.setTextBoxStyle (rear ? juce::Slider::TextBoxRight : juce::Slider::TextBoxBelow, false, rear ? 65 : 90, 20);
-        slider.setName (spec.name); slider.setTooltip (juce::String (spec.name)+" / doppio clic: default");
+        slider.setName (spec.name); slider.setTooltip (juce::String (spec.name)+" / doppio clic: default / click: learn");
         slider.setDoubleClickReturnValue (true, spec.initial);
         slider.setNumDecimalPlacesToDisplay (spec.max > 1000 ? 0 : (spec.exponential || spec.max < 20 ? 2 : 1));
         if (id == dl_time_l || id == dl_time_r) slider.setTextValueSuffix (" ms");
@@ -175,7 +182,9 @@ void ZenocloneAudioProcessorEditor::addControl (Param id, const juce::String& ti
             const size_t index = id == exp_wf_value ? 0 : 1;
             slider.onDragStart = [this, index] { processorRef.midiExpression[index].store (-1); };
         }
+        slider.addMouseListener (makeLearnHandler (*this, id).release(), true);
     }
+    c->label.addMouseListener (makeLearnHandler (*this, id).release(), true);
     controls[id] = std::move (c);
 }
 
@@ -201,6 +210,7 @@ void ZenocloneAudioProcessorEditor::setRearVisible (bool show)
             if (c->toggle) c->toggle->setVisible (c->rear == show);
         }
     learnWF.setVisible (show); learnDL.setVisible (show);
+    learnGlobal.setVisible (!show); // LEARN globale solo nel pannello principale
     repaint();
 }
 void ZenocloneAudioProcessorEditor::resized()
@@ -210,6 +220,7 @@ void ZenocloneAudioProcessorEditor::resized()
     presets.setBounds (278, 18, 245, 28);
     loadButton.setBounds (534, 18, 52, 28); saveButton.setBounds (592, 18, 52, 28);
     scale.setBounds (845, 18, 74, 28); rearButton.setBounds (932, 18, 219, 28);
+    learnGlobal.setBounds (1158, 18, 38, 28); // accanto a rear button
     learnWF.setBounds (366, 126, 115, 27); learnDL.setBounds (489, 126, 115, 27);
     for (auto& c : controls)
         if (c)
@@ -248,7 +259,7 @@ void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
     for (const int x : { 0, 1176 })
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb88a55), (float) x, 0,
-                                               juce::Colour (0xffebc68c), (float) x+24, 0, false));
+                                                juce::Colour (0xffebc68c), (float) x+24, 0, false));
         g.fillRoundedRectangle ((float) x+2, 4, 20, 712, 5);
         g.setColour (juce::Colour (0xff7d542d).withAlpha (0.18f));
         for (int line = 0; line < 5; ++line) g.drawLine ((float) x+5+line*3, 16, (float) x+7+line*3, 702, 0.6f);
@@ -357,6 +368,29 @@ void ZenocloneAudioProcessorEditor::timerCallback()
         : wfCC < 0 ? "Learn WF" : "WF CC " + juce::String (wfCC));
     learnDL.setButtonText (processorRef.learnTarget.load() == 1 ? "DL: invia CC..."
         : dlCC < 0 ? "Learn DL" : "DL CC " + juce::String (dlCC));
+
+    // --- MIDI Learn Globale UI ---
+    const auto learnParam = processorRef.learnTargetParam.load();
+    if (learnParam == -2)
+    {
+        // In attesa di selezione parametro: lampeggia il bottone
+        learnGlobal.setButtonText ("LEARN ◉");
+        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.3f));
+    }
+    else if (learnParam >= 0)
+    {
+        // Parametro selezionato, in attesa CC
+        const auto& spec = zeno::specs[(size_t) learnParam];
+        learnGlobal.setButtonText ("CC? " + juce::String (spec.name).substring (0, 12));
+        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.5f));
+    }
+    else
+    {
+        // Inattivo
+        learnGlobal.setButtonText ("LEARN");
+        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    }
+
     const auto expActive = value (exp_wf_enable) > 0.5f;
     const auto assignment = (int) value (exp_wf_assign);
     for (const auto id : { wf_depth, wf_speed, wf_mix })
@@ -401,4 +435,35 @@ void ZenocloneAudioProcessorEditor::chooseStateFile (bool save)
                 safe->presets.setSelectedId (0, juce::dontSendNotification);
             }
         });
+}
+
+void ZenocloneAudioProcessorEditor::showCCClearMenu (zeno::Param id, const juce::MouseEvent& e)
+{
+    const auto cc = processorRef.midiCCMap[(size_t) id].load();
+    if (cc < 0) return; // Nessun CC mappato
+    
+    juce::PopupMenu menu;
+    menu.addItem (1, "Rimuovi CC " + juce::String (cc) + " da " + specs[id].name);
+    menu.addItem (2, "Rimuovi tutti i CC mapping");
+    
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                        [this, id, cc] (int result) {
+        if (result == 1)
+        {
+            processorRef.midiCCMap[(size_t) id].store (-1, std::memory_order_relaxed);
+            repaint();
+        }
+        else if (result == 2)
+        {
+            for (size_t i = 0; i < zeno::parameterCount; ++i)
+                processorRef.midiCCMap[i].store (-1, std::memory_order_relaxed);
+            repaint();
+        }
+    });
+}
+
+// Implementazione static method
+std::unique_ptr<ZenocloneAudioProcessorEditor::LearnClickHandler> ZenocloneAudioProcessorEditor::makeLearnHandler (ZenocloneAudioProcessorEditor& editor, zeno::Param id)
+{
+    return std::make_unique<LearnClickHandler> (editor, id);
 }
