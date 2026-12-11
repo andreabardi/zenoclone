@@ -370,6 +370,8 @@ ZenotronVST/
 
 ## 8. Integrazione della specifica v1.2 e registro delle decisioni
 
+**Aggiornamento richiesto dall'utente:** il riferimento operativo Waterfall diventa **Xvive MN3007 + MN3101** (1024 stadi, clock BBD 10–100 kHz, ritardo teorico 5,12–51,2 ms, oscillatore MN3101 a frequenza doppia del clock). Questa decisione supera i precedenti riferimenti MN3207, conservati sotto come storico. Non certifica la BOM Zenotron. La calibrazione iniziale usa un centro di 12 ms per rispettare i limiti anche durante la modulazione; gli ID APVTS della sezione 4 non cambiano. Dettagli e limiti dell'implementazione in [docs/DSP_MODELS.md](../docs/DSP_MODELS.md).
+
 Questa sezione integra nella v2.0 i dettagli espliciti della v1.2 e rende visibili le divergenze. La **mappa APVTS della sezione 4 (v2.0)** è la base per una nuova implementazione. I valori divergenti della v1.2 restano documentati qui e nell'appendice integrale; non sono da cambiare silenziosamente in un progetto o preset già esistente. Prima di fissare un comportamento DSP o un fatto sull'hardware, distinguere le specifiche documentate dalle ipotesi di modellazione: la sigla dei chip dello Zenotron non è attestata dai due testi.
 
 ### 8.1 Dettagli tecnici da conservare

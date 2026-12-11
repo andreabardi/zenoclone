@@ -4,52 +4,82 @@ Zenoclone è un plugin audio VST3 per Windows di ABSoft, sviluppato in C++20 con
 
 ## Stato
 
-Scaffolding compilato in Debug per Windows x64: audio passthrough mono/stereo,
-nessun DSP, editor provvisorio con il nome del plugin. Nessuna UI definitiva.
+Prototipo DSP compilato in Debug e Release per Windows x64: catena
+TubeDreamer → Waterfall → Delay Llama, 56 parametri APVTS v2, stato,
+tap/sync, espressione MIDI e 32 proposte di preset factory.
+Editor ancora provvisorio: il lavoro sulla UI è sospeso su richiesta.
+I preset factory non hanno ancora un selettore nell'editor.
+I modelli non sono calibrati contro l'hardware: limiti e ipotesi sono descritti
+in [docs/DSP_MODELS.md](docs/DSP_MODELS.md).
 
 ## Documenti di riferimento
 
 - [Specifica di progetto](references/Zenotron_specifica_unificata_v2_1.md)
+- [Manuale hardware](references/online_manual_final.pdf)
+- [Riferimenti chip preliminari](references/JAM_ZENOTRON_Chip_DSP.md)
+- [Modelli DSP, fonti e differenze deliberate](docs/DSP_MODELS.md)
 - [Immagine di riferimento per l’interfaccia](references/zenotron-outboard.jpg)
 
 ## Obiettivo di build
 
 Visual Studio 2026 Community, CMake e JUCE. L’unico formato previsto è VST3 per Windows.
 
-## Compilazione Debug
+## Compilazione e test
 
 Toolchain verificata: Visual Studio 2026 Community, MSVC 19.52.37029,
 CMake 4.3.1-msvc1 e Ninja 1.13.2.
-Eseguire dalla radice del repository in un **x64 Native Tools Command Prompt**
-di Visual Studio 2026:
+Da PowerShell 7, nella radice del repository:
 
-```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-cmake --build build
+```powershell
+pwsh -NoLogo -NoProfile -NonInteractive -File scripts/build.ps1 -Configuration Debug -Test
+pwsh -NoLogo -NoProfile -NonInteractive -File scripts/build.ps1 -Configuration Release -Test
 ```
 
-In questa sessione l'ambiente MSVC è stato inizializzato con
+Lo script trova Visual Studio Community tramite `vswhere` e importa l'ambiente
+MSVC da `vcvars64.bat`. Nell'ambiente verificato il percorso è
 `C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat`,
-importandolo in PowerShell 7 prima di eseguire i comandi CMake.
-Lo standard richiesto dal progetto è C++20.
+con standard C++20. I comandi CMake eseguiti per Debug sono:
+
+```bat
+cmake -S . -B build/Debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+cmake --build build/Debug --parallel 4
+ctest --test-dir build/Debug --output-on-failure
+```
 
 Bundle prodotto:
 
 ```text
-build\Zenoclone_artefacts\Debug\VST3\ABSoft Zenoclone.vst3
+build\Debug\Zenoclone_artefacts\Debug\VST3\Zenoclone.vst3
+build\Release\Zenoclone_artefacts\Release\VST3\Zenoclone.vst3
 ```
 
 La cartella `.vst3` è il bundle completo: non copiare soltanto la DLL interna.
 La build non installa il plugin nelle cartelle di sistema.
+Eventuali vecchi bundle `ABSoft Zenoclone.vst3` nella directory `build/`
+appartengono allo scaffolding precedente e non sono i prodotti aggiornati.
 
-Ultima verifica: configurazione e build terminate con codice 0; manifest generato
-dal helper VST3 con nome `ABSoft Zenoclone`, produttore `ABSoft`, versione `0.0.1`.
+Ultima verifica: configurazione, build e CTest Debug/Release terminati con codice 0;
+nome `Zenoclone`, produttore `ABSoft`, versione `0.0.1`.
 Il bundle contiene la DLL x64 e `Contents\Resources\moduleinfo.json`.
 Il linking incrementale è disabilitato sul solo target VST3 Debug per evitare
 un file `.ilk` nel bundle.
-L'utente ha confermato caricamento e apertura in Gig Performer, passthrough audio
-e validazione. Queste verifiche sono state eseguite dall'utente, non dall'agente;
-strumento e dettagli della validazione non sono stati specificati.
+Test interni a 44,1/48/88,2/96/192 kHz: DSP, routing, tap, Trails, stato,
+MIDI e blocchi variabili. In Debug il controllo CRT non ha rilevato allocazioni
+nei callback coperti dai test. Non è una prova universale di sicurezza real-time.
+
+pluginval **1.0.4**, strictness **10**: **SUCCESS** su entrambi i bundle aggiornati,
+inclusa la scelta Waterfall Xvive MN3007/MN3101. Per ripetere:
+
+```powershell
+pwsh -NoLogo -NoProfile -NonInteractive -File scripts/validate.ps1 -Configuration Debug -Pluginval 'C:\percorso\pluginval.exe'
+```
+
+Il percorso a pluginval va fornito; lo script non lo scarica.
+Log in `build/Debug/pluginval/stdout.txt` e `stderr.txt` (analoghi in Release).
+Il validatore Steinberg separato è stato saltato perché non configurato.
+La precedente conferma dell'utente in Gig Performer riguardava lo scaffolding
+passthrough, non questi DSP. Restano da verificare ascolto A/B hardware,
+prestazioni CPU in DAW, aliasing e percorso audio float64 (non implementato).
 
 ## Dipendenza JUCE
 
@@ -62,5 +92,5 @@ SHA-256 verificato:
 
 JUCE è disponibile sotto AGPLv3 o licenza commerciale. Per distribuire un plugin
 proprietario può essere necessaria una licenza commerciale JUCE; vedere
-`third_party/JUCE/LICENSE.md`. Questo scaffolding non stabilisce la licenza del
+`third_party/JUCE/LICENSE.md`. Il progetto non stabilisce la licenza del
 prodotto ABSoft.

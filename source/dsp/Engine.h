@@ -1,0 +1,61 @@
+#pragma once
+#include "TubedreamerDSP.h"
+#include "WaterfallDSP.h"
+#include "DelayLlamaDSP.h"
+
+namespace zeno
+{
+class Engine
+{
+public:
+    void prepare (double rate, const Values& values)
+    {
+        sampleRate = rate;
+        current = target = values;
+        voicing = values[td_voicing]; leftRoute = values[dl_left_routing]; pad = 1;
+        coefficient = 1 - std::exp (-1.0f / (0.015f * (float) rate));
+        td.prepare (rate); wf.prepare (rate); dl.prepare (rate, values);
+        routing = { 1, 0, 0 };
+    }
+    void beginBlock (const Values& values, double bpm, unsigned taps = 0) noexcept
+    {
+        target = values;
+        dl.beginBlock (target, bpm, taps);
+    }
+    std::array<float, 2> process (std::array<float, 2> input) noexcept
+    {
+        for (size_t i = 0; i < parameterCount; ++i)
+        {
+            if (specs[i].kind == Kind::continuous || specs[i].kind == Kind::boolean)
+                current[i] += coefficient * (target[i] - current[i]);
+            else current[i] = target[i];
+        }
+        // Voicing e routing discreti crossfadati; nessuna riallocazione al cambio oversampling.
+        current[td_voicing] = voicing += coefficient * (target[td_voicing] - voicing);
+        current[dl_left_routing] = leftRoute += coefficient * (target[dl_left_routing] - leftRoute);
+        input[0] = safe (input[0]); input[1] = safe (input[1]);
+        for (size_t i = 0; i < 3; ++i)
+            routing[i] += coefficient * (((int) target[global_in_mode] == (int) i ? 1.0f : 0.0f) - routing[i]);
+        const auto sum = (input[0] + input[1]) * 0.5f;
+        const std::array<float, 2> routed {
+            input[0]*(routing[0] + routing[1]) + sum*routing[2],
+            input[1]*routing[0] + input[0]*routing[1] + sum*routing[2] };
+        const auto any = std::max ({ current[td_active], current[wf_active], current[dl_active] });
+        constexpr float pads[] { 1, 0.31622777f, 0.12589254f };
+        pad += coefficient * (lerp (1, pads[(int) target[global_in_pad]], any) - pad);
+        auto out = dl.process (wf.process (td.process ({ routed[0]*pad, routed[1]*pad }, current), current), current);
+        for (auto& x : out) x = limit (safe (x * db (current[global_out_trim])));
+        return out;
+    }
+    int latency() const noexcept { return td.getLatency(); }
+    float waterfallPhase() const noexcept { return wf.phase(); }
+    DelayLlamaDSP dl;
+private:
+    double sampleRate = 48000;
+    float coefficient = 0.001f, voicing = 0, leftRoute = 0, pad = 1;
+    Values current {}, target {};
+    std::array<float, 3> routing {};
+    TubedreamerDSP td;
+    WaterfallDSP wf;
+};
+}

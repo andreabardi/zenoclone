@@ -27,14 +27,14 @@ endif()
 juce_add_plugin(Zenoclone
     VERSION 0.0.1
     COMPANY_NAME "ABSoft"
-    PRODUCT_NAME "ABSoft Zenoclone"
+    PRODUCT_NAME "Zenoclone"
     DESCRIPTION "Emulazione del multieffetto JAM Pedals Zenotron"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     PLUGIN_MANUFACTURER_CODE ABSo
     PLUGIN_CODE Zeno
-    VST3_CATEGORIES FX
+    VST3_CATEGORIES Fx
     FORMATS VST3)
 
 # Evita il file incrementale .ilk dentro il bundle VST3 in Debug.
@@ -45,7 +45,8 @@ endif()
 target_sources(Zenoclone
     PRIVATE
         source/PluginProcessor.cpp
-        source/PluginEditor.cpp)
+        source/PluginEditor.cpp
+        source/parameters/ParameterLayout.cpp)
 
 target_compile_definitions(Zenoclone
     PRIVATE
@@ -59,6 +60,18 @@ target_compile_definitions(Zenoclone
 target_link_libraries(Zenoclone
     PRIVATE
         juce::juce_audio_utils
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+enable_testing()
+juce_add_console_app(ZenocloneTests PRODUCT_NAME "ZenocloneTests")
+target_sources(ZenocloneTests PRIVATE tests/DSPTests.cpp source/PluginProcessor.cpp
+    source/PluginEditor.cpp source/parameters/ParameterLayout.cpp)
+target_include_directories(ZenocloneTests PRIVATE source)
+target_compile_definitions(ZenocloneTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JucePlugin_Name="Zenoclone")
+target_link_libraries(ZenocloneTests PRIVATE juce::juce_audio_utils juce::juce_dsp
+    juce::juce_recommended_config_flags)
+add_test(NAME ZenocloneTests COMMAND ZenocloneTests)

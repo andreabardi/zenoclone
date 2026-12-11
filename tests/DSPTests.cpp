@@ -1,0 +1,264 @@
+#include "dsp/TubedreamerDSP.h"
+#include "dsp/WaterfallDSP.h"
+#include "dsp/DelayLlamaDSP.h"
+#include "PluginProcessor.h"
+#include "parameters/FactoryPresets.h"
+#include <iostream>
+#include <stdexcept>
+#include <chrono>
+#ifdef _DEBUG
+ #include <crtdbg.h>
+ thread_local bool inCallback = false;
+ thread_local unsigned allocations = 0;
+ int allocationHook (int kind, void*, size_t, int, long, const unsigned char*, int)
+ {
+     if (inCallback && (kind == _HOOK_ALLOC || kind == _HOOK_REALLOC)) ++allocations;
+     return 1;
+ }
+#endif
+
+void check (bool ok, const char* message)
+{
+    if (! ok) throw std::runtime_error (message);
+}
+double bbdRms (double rate, float ms, float hz)
+{
+    zeno::BBDModel model;
+    model.prepare (rate, 0.65, zeno::analog::dlStages, 6000, 5000, 2, 0x12345678);
+    double energy = 0;
+    const auto warmup = (int) (rate * 0.9), count = (int) (rate * 0.1);
+    for (int n = 0; n < warmup+count; ++n)
+    {
+        const auto input = 0.05f * std::sin (2*zeno::pi*hz*(float) (n/rate));
+        const auto out = model.process (input, ms);
+        check (std::isfinite (out), "BBD non finito");
+        if (n >= warmup) energy += out*out;
+    }
+    return std::sqrt (energy/count);
+}
+
+void analogTests (double rate)
+{
+    check (std::abs (zeno::analog::clockHz (1024, 5.12f)-100000) < 0.1f, "MN3007 clock massimo");
+    check (std::abs (zeno::analog::clockHz (1024, 51.2f)-10000) < 0.01f, "MN3007 clock minimo");
+    check (zeno::analog::mn3101ClockHz (200000) == 100000, "MN3101 divisore 2");
+    for (const float mode : { 0.0f, 1.0f })
+        for (const float depth : { 0.0f, 0.5f, 1.0f })
+            for (int step = -100; step <= 100; ++step)
+            {
+                const auto ms = zeno::lerp (zeno::analog::wfChorusMs, zeno::analog::wfVibratoMs, mode)
+                    + zeno::lerp (zeno::analog::wfChorusDepthMs, zeno::analog::wfVibratoDepthMs, mode)
+                      * depth * (float) step/100;
+                const auto clock = zeno::analog::mn3101ClockHz (zeno::analog::mn3101OscillatorHz (ms));
+                check (clock >= 10000 && clock <= 100000, "WF modulazione fuori specifica MN3007/MN3101");
+            }
+    zeno::Compander compressor, expander;
+    compressor.prepare (rate); expander.prepare (rate);
+    double compressed = 0, expanded = 0, inputEnergy = 0;
+    for (int n = 0; n < (int) rate; ++n)
+    {
+        const auto x = 0.1f*std::sin (2*zeno::pi*440*(float) (n/rate));
+        const auto y = compressor.compress (x), z = expander.expand (y);
+        if (n > (int) (rate*0.5))
+        {
+            compressed += y*y; expanded += z*z; inputEnergy += x*x;
+        }
+    }
+    check (compressed > inputEnergy*5 && compressed < inputEnergy*30, "Rapporto compressione");
+    check (std::abs (expanded/inputEnergy-1) < 0.01, "Compander non complementare");
+    const auto memory = compressor.envelope;
+    compressor.compress (0);
+    check (compressor.envelope > memory*0.99 && compressor.envelope < memory, "Compander privo di memoria");
+
+    zeno::DiodeFeedback diode;
+    const auto oversampledRate = rate*8;
+    // KCL sulla soluzione, non confronto con il precedente waveshaper tanh.
+    for (const double input : { -32., -1., -0.1, -0.001, 0., 0.001, 0.1, 1., 32. })
+    {
+        diode = {};
+        const auto previous = diode.voltage;
+        const auto out = diode.process (input, 100, oversampledRate);
+        const auto gain = 100/(1+100/zeno::analog::openLoopGain);
+        const auto d = diode.voltage;
+        const auto residual = d/((gain-1)*zeno::analog::groundResistance)
+            + zeno::analog::feedbackCapacitance*oversampledRate*(d-previous)
+            + zeno::analog::diodeIs*(std::exp (d/zeno::analog::diodeNvt)
+                                    -std::exp (-d/(2*zeno::analog::diodeNvt)))
+            - input*zeno::analog::voltsPerFullScale/zeno::analog::groundResistance;
+        check (std::isfinite (out) && std::abs (residual) < 1e-7, "Newton diodi residuo KCL");
+    }
+    zeno::DiodeFeedback positive, negative;
+    positive.process (0.1, 100, oversampledRate); negative.process (-0.1, 100, oversampledRate);
+    check (std::abs (negative.voltage) > positive.voltage*1.5, "Diodi non asimmetrici 1+2");
+    const auto slow = bbdRms (rate, 600, 8000), fast = bbdRms (rate, 20, 8000);
+    const auto low = bbdRms (rate, 600, 1000);
+    check (slow < fast*0.8 && low > slow*5, "Banda BBD indipendente dal clock");
+    std::cout << "Analog KCL/compander/clock PASS " << rate
+              << " Hz; BBD rms 8kHz 20/600ms=" << fast << '/' << slow << '\n';
+}
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+#ifdef _DEBUG
+    _CrtSetAllocHook (allocationHook);
+#endif
+    try
+    {
+        for (const double rate : { 44100., 48000., 88200., 96000., 192000. })
+        {
+            analogTests (rate);
+            zeno::TubedreamerDSP td;
+            zeno::WaterfallDSP wf;
+            td.prepare (rate); wf.prepare (rate);
+            auto p = zeno::defaults();
+            p[zeno::td_active] = 1; p[zeno::td_mix] = 0;
+            for (int n = 0; n < 1000; ++n)
+            {
+                const auto out = td.process ({ n == 0 ? 0.25f : 0.0f, 0 }, p);
+                check (std::abs (out[0] - (n == td.getLatency() ? 0.25f : 0.0f)) < 1e-6f,
+                       "TD dry non integro/latency");
+                check (out[1] == 0, "TD crosstalk");
+            }
+            p[zeno::td_mix] = 100; p[zeno::td_gain] = 100;
+            p[zeno::td_high_gain] = 1; p[zeno::td_fmod_active] = 1;
+            p[zeno::td_fmod_res] = 100; p[zeno::wf_active] = 1;
+            p[zeno::wf_mode] = 1; p[zeno::wf_mix] = 100;
+            for (int n = 0; n < 10000; ++n)
+            {
+                const auto input = 0.5f * std::sin (zeno::pi * 2 * 220 * (float) n / (float) rate);
+                const auto out = wf.process (td.process ({ input, input }, p), p);
+                check (std::isfinite (out[0]) && std::abs (out[0]) < 32, "TD/WF instabile");
+            }
+            wf.prepare (rate);
+            p[zeno::wf_stereo_mode] = 1;
+            for (int n = 0; n < (int) rate / 4; ++n)
+            {
+                const auto out = wf.process ({ 0.2f, -0.3f }, p);
+                if (n > (int) rate / 5)
+                    check (std::abs (out[1] + 0.3f) < 1e-5f, "WF DW right non dry");
+            }
+            std::cout << "TD/WF PASS " << rate << " Hz\n";
+            zeno::DelayLlamaDSP dl;
+            p = zeno::defaults();
+            p[zeno::dl_active]=1; p[zeno::dl_kill_dry]=2;
+            p[zeno::dl_time_l]=p[zeno::dl_time_r]=20;
+            p[zeno::dl_repeats_l]=p[zeno::dl_repeats_r]=0;
+            p[zeno::dl_level_l]=p[zeno::dl_level_r]=100;
+            dl.prepare (rate, p); dl.beginBlock (p, 120);
+            float leftEnergy = 0, rightEnergy = 0;
+            for (int n = 0; n < (int) rate / 10; ++n)
+            {
+                const auto out = dl.process ({ n == 0 ? 0.3f : 0, 0 }, p);
+                if (n < (int) (rate*0.019))
+                    check (std::abs (out[0]) < 0.001f, "DL kill dry/primo echo anticipato");
+                leftEnergy += std::abs (out[0]); rightEnergy += std::abs (out[1]);
+            }
+            std::cout << "DL impulso: L=" << leftEnergy << " R=" << rightEnergy << '\n';
+            check (leftEnergy > 0.001f && rightEnergy < 0.000001f, "DL indipendenza linee");
+            p[zeno::dl_left_routing]=1;
+            dl.prepare (rate, p); dl.beginBlock (p, 120);
+            leftEnergy = rightEnergy = 0;
+            for (int n = 0; n < (int) rate / 10; ++n)
+            {
+                const auto out = dl.process ({ 0, n == 0 ? 0.3f : 0 }, p);
+                leftEnergy += std::abs (out[0]); rightEnergy += std::abs (out[1]);
+            }
+            check (std::abs (leftEnergy-rightEnergy) < 1e-5f && leftEnergy > 0.001f, "DL L+R routing");
+            // Tap tre pressioni; la terza riaggancia entrambe le linee.
+            dl.prepare (rate, p); dl.beginBlock (p, 120); dl.tap();
+            for (int tap = 0; tap < 2; ++tap)
+            {
+                for (int n = 0; n < (int) (rate*0.4); ++n) dl.process ({0,0}, p);
+                dl.tap();
+            }
+            check (std::abs (dl.getBeatMs()-400) < 0.1f && dl.isTapped (0) && dl.isTapped (1), "3 TAP");
+            p[zeno::dl_time_l]=30; dl.beginBlock (p, 120);
+            check (! dl.isTapped (0) && dl.isTapped (1), "TIME sgancia entrambe le linee");
+            p[zeno::exp_dl_enable]=1; p[zeno::dl_time_r]=45; dl.beginBlock (p, 120);
+            check (dl.isTapped (1), "TIME non disabilitato con EXP");
+            p[zeno::dl_sync_host]=1; dl.beginBlock (p, 1);
+            check (dl.getBeatMs() == 2400, "Tempo host lento non serializzabile");
+            dl.beginBlock (p, 10000);
+            check (dl.getBeatMs() == 80, "Tempo host veloce non serializzabile");
+            p[zeno::dl_sync_host]=0;
+            // Feedback estremo e bypass: sempre finito; Trails OFF smette, dry ritorna.
+            p[zeno::exp_dl_enable]=0; p[zeno::dl_repeats_l]=p[zeno::dl_repeats_r]=115;
+            p[zeno::dl_trim_rep_l]=p[zeno::dl_trim_rep_r]=1.2f; p[zeno::dl_tap_hold_fb]=1;
+            p[zeno::dl_time_l]=p[zeno::dl_time_r]=20;
+            dl.prepare (rate, p); dl.beginBlock (p, 120);
+            for (int n = 0; n < (int) rate; ++n)
+            {
+                const auto out = dl.process ({0.2f,-0.2f}, p);
+                check (std::isfinite(out[0]) && std::abs(out[0]) < 4, "DL feedback instabile");
+            }
+            p[zeno::dl_active]=0; p[zeno::dl_tap_hold_fb]=0; dl.beginBlock (p,120);
+            const auto tail = dl.process ({0,0}, p);
+            check (std::abs (tail[0])+std::abs(tail[1]) > 0.001f, "Trails ON senza coda");
+            p[zeno::dl_trails]=0;
+            for (int n = 0; n < (int) rate / 2; ++n) dl.process ({0,0}, p);
+            const auto dry = dl.process ({0.123f,-0.234f}, p);
+            check (std::abs(dry[0]-0.123f)<1e-5f && std::abs(dry[1]+0.234f)<1e-5f, "Bypass Kill Dry/Trails OFF");
+            std::cout << "DL routing/tap/feedback/trails PASS " << rate << " Hz\n";
+        }
+        ZenocloneAudioProcessor processor;
+        check (processor.parameters.getParameter ("td_fmod_on") == nullptr, "ID v1 aggiunto");
+        check (processor.getParameters().size() == (int) zeno::parameterCount, "Numero parametri");
+        for (size_t i = 0; i < zeno::parameterCount; ++i)
+            check (std::abs (processor.parameters.getRawParameterValue (zeno::specs[i].id)->load()
+                          - zeno::specs[i].initial) <= std::max (1e-5f, (zeno::specs[i].max-zeno::specs[i].min)*1e-6f),
+                   "Default APVTS");
+        processor.applyFactoryPreset (4);
+        juce::MemoryBlock state;
+        processor.getStateInformation (state);
+        processor.applyFactoryPreset (0);
+        check (processor.loadState (state.getData(), (int) state.getSize()), "Stato non ripristinato");
+        check (processor.parameters.getRawParameterValue ("wf_active")->load() == 1, "Roundtrip stato");
+        const char invalid[] = "old v1 preset";
+        check (! processor.loadState (invalid, sizeof invalid), "Stato invalido accettato");
+        check (processor.parameters.getRawParameterValue ("wf_active")->load() == 1, "Stato alterato dopo rifiuto");
+        for (size_t index = 0; index < zeno::presetNames.size(); ++index)
+        {
+            processor.applyFactoryPreset (index);
+            for (size_t i = 0; i < zeno::parameterCount; ++i)
+            {
+                const auto v = processor.parameters.getRawParameterValue (zeno::specs[i].id)->load();
+                check (v >= zeno::specs[i].min && v <= zeno::specs[i].max, "Preset fuori range");
+            }
+        }
+        processor.applyFactoryPreset (4);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buffer (2, 4097);
+        for (const double rate : { 44100., 48000., 88200., 96000., 192000. })
+        {
+            processor.prepareToPlay (rate, 64);
+            for (int block = 0; block < 16; ++block)
+            {
+                const int sizes[] { 0, 1, 17, 64, 511, 4097 };
+                buffer.setSize (2, sizes[block % 6], false, false, true);
+                buffer.clear();
+                if (buffer.getNumSamples() > 0) buffer.setSample (0, 0, 0.2f);
+                processor.parameters.getRawParameterValue ("global_oversampling")->store ((float) (block % 3));
+                processor.parameters.getRawParameterValue ("dl_kill_dry")->store ((float) (block % 4));
+                if (block == 8) { midi.addEvent (juce::MidiMessage::controllerEvent (1, 11, 64), 0); processor.learnTarget.store (0); }
+#ifdef _DEBUG
+                inCallback = true;
+#endif
+                if (block % 2) processor.processBlock (buffer, midi);
+                else processor.processBlockBypassed (buffer, midi);
+#ifdef _DEBUG
+                inCallback = false;
+                check (allocations == 0, "Allocazione nel callback");
+#endif
+                for (int c = 0; c < 2; ++c)
+                    for (int n = 0; n < buffer.getNumSamples(); ++n)
+                        check (std::isfinite (buffer.getSample (c,n)), "Processor NaN");
+            }
+            processor.releaseResources();
+            std::cout << "Processor variable blocks/OS/bypass/MIDI/RT PASS " << rate << " Hz\n";
+        }
+        check (processor.expressionCC[0].load() == 11, "MIDI learn");
+        std::cout << "APVTS/state/32 presets PASS; params=" << zeno::parameterCount << '\n';
+        return 0;
+    }
+    catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

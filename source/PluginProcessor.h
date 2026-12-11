@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "parameters/ParameterLayout.h"
+#include "dsp/Engine.h"
 
 //==============================================================================
 class ZenocloneAudioProcessor final : public juce::AudioProcessor
@@ -17,6 +19,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
 
     //==============================================================================
@@ -42,7 +45,33 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    juce::AudioProcessorValueTreeState parameters;
+    void applyFactoryPreset (size_t index);
+    bool loadState (const void* data, int sizeInBytes);
+    void requestTap() noexcept { tapRequests.fetch_add (1, std::memory_order_relaxed); }
+    // MIDI Learn viene completato sul message thread, mai notificando APVTS dal callback.
+    std::atomic<int> learnTarget { -1 }, learnedCC { -1 };
+    std::array<std::atomic<int>, 2> expressionCC { -1, -1 };
+    std::array<std::atomic<float>, 2> midiExpression { -1, -1 };
+    std::atomic<float> inputPeak { 0 }, outputPeak { 0 }, wfPhase { 0 }, tapPhase { 0 };
+    std::atomic<bool> stateRejected { false };
+
 private:
+    void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed) noexcept;
+    zeno::Values readParameters() const noexcept;
+    std::array<std::atomic<float>*, zeno::parameterCount> raw {};
+    zeno::Engine engine;
+    std::atomic<unsigned> tapRequests { 0 }, restoreRevision { 0 };
+    unsigned seenRestore = 0;
+    std::atomic<float> savedBeat { 500 };
+    std::atomic<int> savedTapped { 0 };
+    std::atomic<float> restoreBeat { 500 };
+    std::atomic<int> restoreTapped { 0 };
+    std::array<std::array<float, 128>, 2> bypassDelay {};
+    size_t bypassPosition = 0;
+    float bypassMix = 0;
+    double rate = 48000, elapsed = 0;
+    bool prepared = false;
     //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZenocloneAudioProcessor)
 };

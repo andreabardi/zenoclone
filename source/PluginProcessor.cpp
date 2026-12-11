@@ -1,138 +1,209 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "parameters/FactoryPresets.h"
 
-//==============================================================================
+static_assert (std::atomic<float>::is_always_lock_free);
+static_assert (std::atomic<int>::is_always_lock_free);
+static_assert (std::atomic<unsigned>::is_always_lock_free);
+
 ZenocloneAudioProcessor::ZenocloneAudioProcessor()
-     : AudioProcessor (BusesProperties()
-                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
-                       )
+    : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      parameters (*this, nullptr, "ZenocloneState", zeno::makeLayout())
 {
+    for (size_t i = 0; i < zeno::parameterCount; ++i)
+        raw[i] = parameters.getRawParameterValue (zeno::specs[i].id);
 }
+ZenocloneAudioProcessor::~ZenocloneAudioProcessor() = default;
+const juce::String ZenocloneAudioProcessor::getName() const { return JucePlugin_Name; }
+bool ZenocloneAudioProcessor::acceptsMidi() const { return true; }
+bool ZenocloneAudioProcessor::producesMidi() const { return false; }
+bool ZenocloneAudioProcessor::isMidiEffect() const { return false; }
+double ZenocloneAudioProcessor::getTailLengthSeconds() const { return 120.0; }
+int ZenocloneAudioProcessor::getNumPrograms() { return 1; }
+int ZenocloneAudioProcessor::getCurrentProgram() { return 0; }
+void ZenocloneAudioProcessor::setCurrentProgram (int) {}
+const juce::String ZenocloneAudioProcessor::getProgramName (int) { return "Current"; }
+void ZenocloneAudioProcessor::changeProgramName (int, const juce::String&) {}
 
-ZenocloneAudioProcessor::~ZenocloneAudioProcessor()
+zeno::Values ZenocloneAudioProcessor::readParameters() const noexcept
 {
+    zeno::Values values {};
+    for (size_t i = 0; i < zeno::parameterCount; ++i)
+    {
+        const auto v = raw[i]->load (std::memory_order_relaxed);
+        const auto& spec = zeno::specs[i];
+        values[i] = std::isfinite (v) ? std::clamp (v, spec.min, spec.max) : spec.initial;
+    }
+    for (size_t c = 0; c < 2; ++c)
+    {
+        const auto value = midiExpression[c].load (std::memory_order_relaxed);
+        if (value >= 0) values[c == 0 ? zeno::exp_wf_value : zeno::exp_dl_value] = value;
+    }
+    return values;
 }
-
-//==============================================================================
-const juce::String ZenocloneAudioProcessor::getName() const
+void ZenocloneAudioProcessor::prepareToPlay (double sampleRate, int)
 {
-    return JucePlugin_Name;
+    prepared = false;
+    rate = sampleRate > 0 && std::isfinite (sampleRate) ? sampleRate : 48000;
+    engine.prepare (rate, readParameters());
+    setLatencySamples (engine.latency());
+    bypassDelay = {}; bypassPosition = 0; bypassMix = 0; elapsed = 0;
+    const auto flags = restoreTapped.load();
+    engine.dl.restoreTempo (restoreBeat.load(), (flags & 1) != 0, (flags & 2) != 0);
+    seenRestore = restoreRevision.load();
+    prepared = true;
 }
-
-bool ZenocloneAudioProcessor::acceptsMidi() const
+void ZenocloneAudioProcessor::releaseResources() { prepared = false; }
+bool ZenocloneAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
 {
-    return false;
+    const auto in = layout.getMainInputChannelSet(), out = layout.getMainOutputChannelSet();
+    return (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo())
+        && (out == in || (in == juce::AudioChannelSet::mono() && out == juce::AudioChannelSet::stereo()));
 }
+void ZenocloneAudioProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& m) { process (b, m, false); }
+void ZenocloneAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& b, juce::MidiBuffer& m) { process (b, m, true); }
 
-bool ZenocloneAudioProcessor::producesMidi() const
+void ZenocloneAudioProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed) noexcept
 {
-    return false;
-}
-
-bool ZenocloneAudioProcessor::isMidiEffect() const
-{
-    return false;
-}
-
-double ZenocloneAudioProcessor::getTailLengthSeconds() const
-{
-    return 0.0;
-}
-
-int ZenocloneAudioProcessor::getNumPrograms()
-{
-    return 1;
-}
-
-int ZenocloneAudioProcessor::getCurrentProgram()
-{
-    return 0;
-}
-
-void ZenocloneAudioProcessor::setCurrentProgram (int index)
-{
-    juce::ignoreUnused (index);
-}
-
-const juce::String ZenocloneAudioProcessor::getProgramName (int index)
-{
-    juce::ignoreUnused (index);
-    return {};
-}
-
-void ZenocloneAudioProcessor::changeProgramName (int index, const juce::String& newName)
-{
-    juce::ignoreUnused (index, newName);
-}
-
-//==============================================================================
-void ZenocloneAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
-{
-    // Punto di preallocazione della catena DSP (LEVEL MATCH -> TUBEDREAMER ->
-    // WATERFALL -> DELAY LLAMA -> Output). Ancora da implementare: nessun
-    // DSP in questo scaffolding.
-    juce::ignoreUnused (sampleRate, samplesPerBlock);
-}
-
-void ZenocloneAudioProcessor::releaseResources()
-{
-}
-
-bool ZenocloneAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
-{
-    // Il plugin è true-stereo: accetta mono e stereo in ingresso, ma il
-    // layout di uscita deve coincidere con quello di ingresso.
-    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
-     && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-        return false;
-
-    if (layouts.getMainOutputChannelSet() != layouts.getMainInputChannelSet())
-        return false;
-
-    return true;
-}
-
-void ZenocloneAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
-                                            juce::MidiBuffer& midiMessages)
-{
-    // Scaffolding: passthrough senza DSP.
-    // Quando verrà implementata la catena, rispettare il vincolo real-time:
-    // zero allocazioni qui, preallocazione in prepareToPlay.
-    juce::ignoreUnused (midiMessages);
-
     juce::ScopedNoDenormals noDenormals;
-    auto totalNumInputChannels  = getTotalNumInputChannels();
-    auto totalNumOutputChannels = getTotalNumOutputChannels();
-
-    for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-        buffer.clear (i, 0, buffer.getNumSamples());
+    if (! prepared || buffer.getNumChannels() == 0) { buffer.clear(); midi.clear(); return; }
+    double bpm = 120;
+    if (auto* host = getPlayHead())
+        if (const auto position = host->getPosition())
+            if (const auto tempo = position->getBpm()) bpm = *tempo;
+    const auto revision = restoreRevision.load (std::memory_order_acquire);
+    if (revision != seenRestore)
+    {
+        const auto flags = restoreTapped.load (std::memory_order_relaxed);
+        engine.dl.restoreTempo (restoreBeat.load (std::memory_order_relaxed), (flags & 1) != 0, (flags & 2) != 0);
+        seenRestore = revision;
+    }
+    auto values = readParameters();
+    engine.beginBlock (values, bpm, tapRequests.exchange (0, std::memory_order_relaxed));
+    auto event = midi.cbegin();
+    float peakIn = 0, peakOut = 0;
+    const auto channels = buffer.getNumChannels();
+    const auto monoInput = getTotalNumInputChannels() == 1;
+    const auto fade = 1.0f - std::exp (-1.0f / (0.015f * (float) rate));
+    for (int n = 0; n < buffer.getNumSamples(); ++n)
+    {
+        bool midiChanged = false;
+        for (; event != midi.cend() && (*event).samplePosition <= n; ++event)
+        {
+            const auto metadata = *event;
+            // Nessun MidiMessage con storage dinamico: ignora anche SysEx senza copiarli.
+            if (metadata.numBytes != 3 || (metadata.data[0] & 0xf0) != 0xb0) continue;
+            const int cc = metadata.data[1];
+            const auto learn = learnTarget.load (std::memory_order_relaxed);
+            if (learn >= 0 && learn < 2)
+            {
+                expressionCC[(size_t) learn].store (cc, std::memory_order_relaxed);
+                learnedCC.store (cc, std::memory_order_relaxed);
+                learnTarget.store (-1, std::memory_order_relaxed);
+            }
+            for (size_t c = 0; c < 2; ++c)
+                if (expressionCC[c].load (std::memory_order_relaxed) == cc)
+                {
+                    const auto value = (float) metadata.data[2] * (100.0f / 127.0f);
+                    midiExpression[c].store (value, std::memory_order_relaxed);
+                    values[c == 0 ? zeno::exp_wf_value : zeno::exp_dl_value] = value;
+                    midiChanged = true;
+                }
+        }
+        if (midiChanged) engine.beginBlock (values, bpm);
+        std::array<float, 2> input { zeno::safe (buffer.getSample (0, n)),
+            zeno::safe (buffer.getSample (monoInput || channels == 1 ? 0 : 1, n)) };
+        peakIn = std::max ({ peakIn, std::abs (input[0]), std::abs (input[1]) });
+        auto output = engine.process (input);
+        bypassMix += fade * ((bypassed ? 1.0f : 0.0f) - bypassMix);
+        for (size_t c = 0; c < 2; ++c)
+        {
+            bypassDelay[c][bypassPosition] = input[c];
+            const auto dry = bypassDelay[c][(bypassPosition + 128 - (size_t) engine.latency()) % 128];
+            output[c] = zeno::lerp (output[c], dry, bypassMix);
+            peakOut = std::max (peakOut, std::abs (output[c]));
+        }
+        buffer.setSample (0, n, channels == 1 ? (output[0]+output[1])*0.5f : output[0]);
+        if (channels > 1) buffer.setSample (1, n, output[1]);
+        for (int c = 2; c < channels; ++c) buffer.setSample (c, n, 0);
+        bypassPosition = (bypassPosition + 1) % 128;
+    }
+    midi.clear();
+    elapsed += buffer.getNumSamples() / rate;
+    savedBeat.store (engine.dl.getBeatMs(), std::memory_order_relaxed);
+    savedTapped.store ((engine.dl.isTapped (0) ? 1 : 0) | (engine.dl.isTapped (1) ? 2 : 0), std::memory_order_relaxed);
+    wfPhase.store (engine.waterfallPhase(), std::memory_order_relaxed);
+    tapPhase.store ((float) std::fmod (elapsed * 1000 / engine.dl.getBeatMs(), 1), std::memory_order_relaxed);
+    inputPeak.store (std::max (peakIn, inputPeak.load() * 0.92f));
+    outputPeak.store (std::max (peakOut, outputPeak.load() * 0.92f));
 }
+bool ZenocloneAudioProcessor::hasEditor() const { return true; }
+juce::AudioProcessorEditor* ZenocloneAudioProcessor::createEditor() { return new ZenocloneAudioProcessorEditor (*this); }
 
-//==============================================================================
-bool ZenocloneAudioProcessor::hasEditor() const
+void ZenocloneAudioProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
+    auto state = parameters.copyState();
+    state.setProperty ("schemaVersion", 2, nullptr);
+    state.setProperty ("beatMs", savedBeat.load(), nullptr);
+    state.setProperty ("tapped", savedTapped.load(), nullptr);
+    state.setProperty ("midiWF", expressionCC[0].load(), nullptr);
+    state.setProperty ("midiDL", expressionCC[1].load(), nullptr);
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, destination);
+}
+bool ZenocloneAudioProcessor::loadState (const void* data, int bytes)
+{
+    auto reject = [this] { stateRejected.store (true); return false; };
+    if (data == nullptr || bytes <= 0 || bytes > 1024*1024) return reject();
+    auto xml = getXmlFromBinary (data, bytes);
+    if (! xml || ! xml->hasTagName ("ZenocloneState")) return reject();
+    auto state = juce::ValueTree::fromXml (*xml);
+    if ((int) state.getProperty ("schemaVersion", 0) != 2 || state.getNumChildren() != (int) zeno::parameterCount)
+        return reject();
+    std::array<bool, zeno::parameterCount> found {};
+    for (auto child : state)
+    {
+        const auto id = child.getProperty ("id").toString();
+        bool known = false;
+        for (size_t i = 0; i < zeno::parameterCount; ++i)
+            if (id == zeno::specs[i].id)
+            {
+                const auto v = (float) child.getProperty ("value", std::numeric_limits<float>::quiet_NaN());
+                const auto& spec = zeno::specs[i];
+                if (found[i] || ! std::isfinite (v) || v < spec.min || v > spec.max
+                    || (spec.kind != zeno::Kind::continuous && v != std::round (v))) return reject();
+                found[i] = known = true;
+            }
+        if (! known) return reject();
+    }
+    const auto beat = (float) state.getProperty ("beatMs", 500);
+    const auto flags = (int) state.getProperty ("tapped", 0);
+    const int ccWF = state.getProperty ("midiWF", -1), ccDL = state.getProperty ("midiDL", -1);
+    if (! std::isfinite (beat) || beat < 80 || beat > 2400 || flags < 0 || flags > 3
+        || ccWF < -1 || ccWF > 127 || ccDL < -1 || ccDL > 127) return reject();
+    // TAP è un evento, non uno stato da riattivare al richiamo.
+    for (auto child : state)
+        if (child.getProperty ("id").toString() == "dl_tap_trigger") child.setProperty ("value", 0, nullptr);
+    parameters.replaceState (state);
+    expressionCC[0].store (ccWF); expressionCC[1].store (ccDL);
+    midiExpression[0].store (-1); midiExpression[1].store (-1);
+    restoreBeat.store (beat); restoreTapped.store (flags);
+    restoreRevision.fetch_add (1, std::memory_order_release);
+    stateRejected.store (false);
     return true;
 }
-
-juce::AudioProcessorEditor* ZenocloneAudioProcessor::createEditor()
+void ZenocloneAudioProcessor::setStateInformation (const void* data, int bytes) { loadState (data, bytes); }
+void ZenocloneAudioProcessor::applyFactoryPreset (size_t index)
 {
-    return new ZenocloneAudioProcessorEditor (*this);
+    if (index >= zeno::presetNames.size()) return;
+    const auto values = zeno::factoryPreset (index);
+    for (size_t i = 0; i < zeno::parameterCount; ++i)
+    {
+        auto* p = parameters.getParameter (zeno::specs[i].id);
+        p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (values[i])); p->endChangeGesture();
+    }
+    midiExpression[0].store (-1); midiExpression[1].store (-1);
+    restoreBeat.store (500); restoreTapped.store (0);
+    restoreRevision.fetch_add (1, std::memory_order_release);
 }
-
-//==============================================================================
-void ZenocloneAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
-{
-    juce::ignoreUnused (destData);
-}
-
-void ZenocloneAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
-{
-    juce::ignoreUnused (data, sizeInBytes);
-}
-
-//==============================================================================
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new ZenocloneAudioProcessor();
-}
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ZenocloneAudioProcessor(); }

@@ -1,0 +1,99 @@
+#pragma once
+#include "DSPUtils.h"
+#include "DiodeFeedback.h"
+#include "../parameters/ParameterIDs.h"
+#include <juce_dsp/juce_dsp.h>
+
+namespace zeno
+{
+class TubedreamerDSP
+{
+public:
+    void prepare (double rate)
+    {
+        sampleRate = rate;
+        latency = 0;
+        for (size_t i = 0; i < oversampling.size(); ++i)
+        {
+            oversampling[i] = std::make_unique<juce::dsp::Oversampling<float>>
+                (2, i + 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+            oversampling[i]->initProcessing (1);
+            delays[i] = (int) std::lround (oversampling[i]->getLatencyInSamples());
+            latency = std::max (latency, delays[i]);
+        }
+        for (auto& ring : align) ring = {};
+        position = 0;
+        hpf = {}; tone = {}; lfo = {}; clipping = {}; post = {};
+        weights = { 0, 1, 0 };
+    }
+    int getLatency() const noexcept { return latency; }
+    std::array<float, 2> process (std::array<float, 2> input, const Values& p) noexcept
+    {
+        std::array<float, 2> voiced {};
+        const auto high = p[td_high_gain];
+        const auto gain = logMap (1, 100, p[td_gain]*0.01f) * lerp (1, 2, high);
+        for (size_t c = 0; c < 2; ++c)
+            voiced[c] = input[c] - hpf[c].low (input[c],
+                lerp (analog::tdFullHz, analog::tdTraditionalHz, p[td_voicing]), sampleRate);
+        std::array<float, 2> wet {};
+        const auto selected = (int) std::lround (p[global_oversampling]);
+        for (size_t mode = 0; mode < 3; ++mode)
+        {
+            weights[mode] += (1.0f - std::exp (-1.0f / (0.015f * (float) sampleRate)))
+                          * ((selected == (int) mode ? 1.0f : 0.0f) - weights[mode]);
+            float left = voiced[0], right = voiced[1];
+            float* channels[] { &left, &right };
+            juce::dsp::AudioBlock<float> block (channels, 2, 1);
+            auto up = oversampling[mode]->processSamplesUp (block);
+            for (size_t c = 0; c < 2; ++c)
+                for (size_t n = 0; n < up.getNumSamples(); ++n)
+                {
+                    const auto rate = sampleRate * (double) up.getNumSamples();
+                    const auto x = clipping[mode][c].process (up.getSample ((int) c, (int) n), gain, rate);
+                    up.setSample ((int) c, (int) n,
+                        post[mode][c].low ((float) x, analog::tdPostHz, rate));
+                }
+            oversampling[mode]->processSamplesDown (block);
+            for (size_t c = 0; c < 2; ++c)
+            {
+                align[mode][c][position] = c == 0 ? left : right;
+                const auto index = (position + ringSize - (size_t) (latency - delays[mode])) % ringSize;
+                wet[c] += weights[mode] * align[mode][c][index];
+            }
+        }
+        lfo.advance (p[td_fmod_speed], sampleRate);
+        const auto f = p[td_filter]*0.01f;
+        const auto mod = std::clamp (logMap (250, 2200, f)
+            * std::pow (2.0f, 3*p[td_fmod_depth]*0.01f*lfo.value (0)), 120.0f, 14000.0f);
+        const auto cutoff = logMap (800, 12000, f);
+        std::array<float, 2> result {};
+        for (size_t c = 0; c < 2; ++c)
+        {
+            align[3][c][position] = input[c];
+            const auto dry = align[3][c][(position + ringSize - (size_t) latency) % ringSize];
+            const auto filtered = tone[c].low (wet[c], lerp (cutoff, mod, p[td_fmod_active]),
+                lerp (0.707f, lerp (0.707f, 6, p[td_fmod_res]*0.01f), p[td_fmod_active]), sampleRate);
+            const auto trim = db (high * p[c == 0 ? td_trim_hg_l : td_trim_hg_r]);
+            const auto mixed = lerp (dry, filtered*trim, p[td_mix]*0.01f)
+                             * std::pow (2*p[td_level]*0.01f, 2.0f);
+            result[c] = lerp (dry, mixed, p[td_active]);
+        }
+        position = (position + 1) % ringSize;
+        return result;
+    }
+private:
+    static constexpr size_t ringSize = 128;
+    double sampleRate = 48000;
+    int latency = 0;
+    size_t position = 0;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> oversampling;
+    std::array<int, 3> delays {};
+    std::array<float, 3> weights {};
+    std::array<std::array<std::array<float, ringSize>, 2>, 4> align {};
+    std::array<OnePole, 2> hpf {};
+    std::array<std::array<DiodeFeedback, 2>, 3> clipping {};
+    std::array<std::array<OnePole, 2>, 3> post {};
+    std::array<SVFilter, 2> tone {};
+    MultiWaveLFO lfo;
+};
+}
