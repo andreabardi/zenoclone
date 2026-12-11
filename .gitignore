@@ -1,0 +1,5 @@
+build/
+
+# Applicazioni precompilate nell'archivio JUCE, non necessarie alla build.
+third_party/JUCE/DemoRunner.exe
+third_party/JUCE/Projucer.exe
