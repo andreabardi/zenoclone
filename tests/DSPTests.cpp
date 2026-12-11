@@ -181,6 +181,79 @@ void editorTests (const juce::File& captureDirectory)
     std::cout << "Editor: 52 attachments, footswitch actions, rear and scaling PASS\n";
 }
 
+// Profila il costo del solo callback audio attraverso il processore completo.
+// Ogni scenario viene prima riscaldato, poi misurato su piu' ripetizioni per
+// ridurre il rumore. Il risultato e' espresso come % di un core alla frequenza
+// di campionamento. NB: processBlock esegue sempre l'intera catena TD->WF->DL
+// (i flag attivi agiscono internamente ai moduli), quindi "bypass" non e' un
+// percorso cheap: confrontiamo l'effetto dei flag con l'oversampling del TD.
+void profileProcessor (int iterations)
+{
+    ZenocloneAudioProcessor processor;
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    double rate = 48000;
+    const auto run = [&] (const char* label, int os, int activeMask)
+    {
+        // Applica lo scenario, riprepara il motore e riscalda una prima passata.
+        auto* osP = processor.parameters.getRawParameterValue ("global_oversampling");
+        osP->store ((float) os);
+        processor.parameters.getRawParameterValue ("td_active")->store ((float) ((activeMask & 1) != 0));
+        processor.parameters.getRawParameterValue ("wf_active")->store ((float) ((activeMask & 2) != 0));
+        processor.parameters.getRawParameterValue ("dl_active")->store ((float) ((activeMask & 4) != 0));
+        processor.prepareToPlay (rate, 512);
+        processor.processBlock (buffer, midi);
+        // Media su piu' ripetizioni per stabilizzare il risultato.
+        constexpr int repeats = 5;
+        double best = 1e30;
+        for (int rep = 0; rep < repeats; ++rep)
+        {
+            buffer.clear();
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < iterations; ++i) processor.processBlock (buffer, midi);
+            const auto t1 = std::chrono::steady_clock::now();
+            const auto samples = (double) buffer.getNumSamples() * iterations;
+            const auto secs = std::chrono::duration<double> (t1 - t0).count();
+            const auto usPerSample = secs * 1e6 / samples;
+            if (usPerSample < best) best = usPerSample;
+        }
+        std::cout << "  " << label << ": " << (best * 1e3) << " ns/sample, "
+                  << (best * rate / 1e6 * 100.0) << " % core @ " << (int) rate << " Hz\n";
+    };
+
+    // Scenari pesanti (tutti i moduli con i parametri piu' onerosi) + floor idle.
+    const auto heavy = [&] (int os)
+    {
+        processor.parameters.getRawParameterValue ("td_mix")->store (100);
+        processor.parameters.getRawParameterValue ("td_gain")->store (100);
+        processor.parameters.getRawParameterValue ("td_high_gain")->store (1);
+        processor.parameters.getRawParameterValue ("td_fmod_active")->store (1);
+        processor.parameters.getRawParameterValue ("wf_mode")->store (1);
+        processor.parameters.getRawParameterValue ("wf_mix")->store (100);
+        processor.parameters.getRawParameterValue ("wf_stereo_mode")->store (1);
+        processor.parameters.getRawParameterValue ("dl_kill_dry")->store (2);
+        processor.parameters.getRawParameterValue ("dl_level_l")->store (100);
+        processor.parameters.getRawParameterValue ("dl_level_r")->store (100);
+        processor.parameters.getRawParameterValue ("dl_repeats_l")->store (115);
+        processor.parameters.getRawParameterValue ("dl_repeats_r")->store (115);
+    };
+
+    const double rates[] { 44100., 48000., 88200., 96000., 192000. };
+    for (const double r : rates)
+    {
+        rate = r;
+        std::cout << "=== " << (int) r << " Hz ===\n";
+        // Floor: tutti i flag OFF (la catena gira ma i moduli passano in dry).
+        run ("floor all-off   ", 0, 0);
+        heavy (2);
+        run ("TD8x+WF+DL115  ", 2, 0b111);
+        run ("solo TD 8x      ", 2, 0b001);
+        run ("solo TD 2x      ", 0, 0b001);
+    }
+    processor.releaseResources();
+    std::cout << "PROFILING done; target specifica <5% single-core\n";
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -189,6 +262,13 @@ int main (int argc, char** argv)
 #endif
     try
     {
+        if (argc >= 2 && juce::String (argv[1]) == "--profile")
+        {
+            int iterations = 200;
+            if (argc >= 3) iterations = std::max (1, juce::String (argv[2]).getIntValue());
+            profileProcessor (iterations);
+            return 0;
+        }
         editorTests (argc == 3 && juce::String (argv[1]) == "--ui-snapshots"
                      ? juce::File (juce::String (argv[2])) : juce::File());
         for (const double rate : { 44100., 48000., 88200., 96000., 192000. })

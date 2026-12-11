@@ -24,7 +24,6 @@ public:
         for (auto& ring : align) ring = {};
         position = 0;
         hpf = {}; tone = {}; lfo = {}; clipping = {}; post = {};
-        weights = { 0, 1, 0 };
     }
     int getLatency() const noexcept { return latency; }
     std::array<float, 2> process (std::array<float, 2> input, const Values& p) noexcept
@@ -36,30 +35,38 @@ public:
             voiced[c] = input[c] - hpf[c].low (input[c],
                 lerp (analog::tdFullHz, analog::tdTraditionalHz, p[td_voicing]), sampleRate);
         std::array<float, 2> wet {};
+        const auto active = p[td_active] > 0.001f;
         const auto selected = (int) std::lround (p[global_oversampling]);
-        for (size_t mode = 0; mode < 3; ++mode)
+        if (active)
         {
-            weights[mode] += (1.0f - std::exp (-1.0f / (0.015f * (float) sampleRate)))
-                          * ((selected == (int) mode ? 1.0f : 0.0f) - weights[mode]);
+            // Un solo percorso (quello selezionato): la latenza resta costante
+            // (latency = max(delays)) e il wet e' allineato a quella latenza,
+            // quindi il cambio di oversampling non altera la latenza riportata.
             float left = voiced[0], right = voiced[1];
             float* channels[] { &left, &right };
             juce::dsp::AudioBlock<float> block (channels, 2, 1);
-            auto up = oversampling[mode]->processSamplesUp (block);
+            auto up = oversampling[selected]->processSamplesUp (block);
             for (size_t c = 0; c < 2; ++c)
                 for (size_t n = 0; n < up.getNumSamples(); ++n)
                 {
                     const auto rate = sampleRate * (double) up.getNumSamples();
-                    const auto x = clipping[mode][c].process (up.getSample ((int) c, (int) n), gain, rate);
+                    const auto x = clipping[selected][c].process (up.getSample ((int) c, (int) n), gain, rate);
                     up.setSample ((int) c, (int) n,
-                        post[mode][c].low ((float) x, analog::tdPostHz, rate));
+                        post[selected][c].low ((float) x, analog::tdPostHz, rate));
                 }
-            oversampling[mode]->processSamplesDown (block);
+            oversampling[selected]->processSamplesDown (block);
             for (size_t c = 0; c < 2; ++c)
             {
-                align[mode][c][position] = c == 0 ? left : right;
-                const auto index = (position + ringSize - (size_t) (latency - delays[mode])) % ringSize;
-                wet[c] += weights[mode] * align[mode][c][index];
+                align[selected][c][position] = c == 0 ? left : right;
+                const auto index = (position + ringSize - (size_t) (latency - delays[selected])) % ringSize;
+                wet[c] = align[selected][c][index];
             }
+        }
+        else
+        {
+            // Bypass cheap: niente solver; mantieni caldo l'anello della
+            // modalita' selezionata per evitare un click al riattivazione.
+            for (size_t c = 0; c < 2; ++c) align[selected][c][position] = voiced[c];
         }
         lfo.advance (p[td_fmod_speed], sampleRate);
         const auto f = p[td_filter]*0.01f;
@@ -88,7 +95,6 @@ private:
     size_t position = 0;
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> oversampling;
     std::array<int, 3> delays {};
-    std::array<float, 3> weights {};
     std::array<std::array<std::array<float, ringSize>, 2>, 4> align {};
     std::array<OnePole, 2> hpf {};
     std::array<std::array<DiodeFeedback, 2>, 3> clipping {};
