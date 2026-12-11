@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <chrono>
+#include <vector>
 #ifdef _DEBUG
  #include <crtdbg.h>
  thread_local bool inCallback = false;
@@ -146,6 +147,36 @@ void editorTests (const juce::File& captureDirectory)
         }
     }, visit);
     processor.applyFactoryPreset (0);
+    // Test the actual canvas siblings, including z-order hit testing: bounds alone
+    // would not catch a button covered by another component.
+    for (const int width : { 900, 1200, 1500, 1800 })
+        for (const bool rear : { false, true })
+        {
+            editor.setSize (width, width*3/5);
+            editor.setRearVisible (rear);
+            std::vector<juce::Component*> toolbar;
+            visit (editor, [&] (juce::Component& c) {
+                if (c.isVisible() && c.getY() == 18 && c.getHeight() == 28
+                    && (dynamic_cast<juce::TextButton*> (&c) || dynamic_cast<juce::ComboBox*> (&c)))
+                    toolbar.push_back (&c);
+            }, visit);
+            check (toolbar.size() == (rear ? 5u : 6u), "Toolbar: numero controlli visibili");
+            for (auto* c : toolbar)
+            {
+                check (juce::Rectangle<int> (38, 18, 1124, 28).contains (c->getBounds()),
+                       "Toolbar: controllo fuori barra");
+                check (!c->getBounds().intersects (juce::Rectangle<int> (592, 18, 170, 28)),
+                       "Toolbar: controllo sopra meter");
+                const auto* hit = c->getParentComponent()->getComponentAt (c->getBounds().getCentre());
+                check (hit == c || c->isParentOf (hit),
+                       "Toolbar: controllo coperto");
+                for (auto* other : toolbar)
+                    if (c != other)
+                        check (!c->getBounds().intersects (other->getBounds()), "Toolbar: sovrapposizione");
+            }
+        }
+    editor.setSize (1200, 720);
+    editor.setRearVisible (false);
     if (captureDirectory != juce::File())
     {
         check (captureDirectory.createDirectory().wasOk(), "Directory screenshot");
@@ -156,7 +187,7 @@ void editorTests (const juce::File& captureDirectory)
             if (stream) { stream->setPosition (0); stream->truncate(); }
             check (stream != nullptr && juce::PNGImageFormat().writeImageToStream (image, *stream), "Scrittura PNG UI");
         };
-        for (const int width : { 900, 1200, 1800 })
+        for (const int width : { 900, 1200, 1500, 1800 })
             for (const bool rear : { false, true })
             {
                 visit (editor, [&] (juce::Component& c) {
@@ -173,6 +204,13 @@ void editorTests (const juce::File& captureDirectory)
             processor.parameters.getRawParameterValue (id)->store (1);
         ZenocloneAudioProcessorEditor activeEditor (processor);
         capture (activeEditor, "active-expression-1200");
+        processor.learnTargetParam.store (-2);
+        ZenocloneAudioProcessorEditor learnEditor (processor);
+        capture (learnEditor, "learn-select-1200");
+        processor.learnTargetParam.store (zeno::global_oversampling);
+        ZenocloneAudioProcessorEditor learnCCEditor (processor);
+        capture (learnCCEditor, "learn-cc-1200");
+        processor.learnTargetParam.store (-1);
         processor.stateRejected.store (true);
         ZenocloneAudioProcessorEditor errorEditor (processor);
         errorEditor.setRearVisible (true);

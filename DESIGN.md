@@ -139,7 +139,16 @@ Il selettore offre 75%, 100%, 125%, 150%: rispettivamente 900×540,
 trasformazione uniforme basata sulla larghezza; non esistono breakpoint o reflow.
 
 Barra superiore: identità a sinistra, preset e Load/Save, meter IN/OUT,
-scala e pulsante rear. Il fronte dispone Delay Llama a sinistra
+MIDI LEARN, scala e pulsante rear. Tutti i widget sono allineati a y=18,
+altezza 28: preset x=232/w=224, Load x=464/w=52, Save x=524/w=52,
+LEARN x=778/w=152, scala x=942/w=68, rear x=1022/w=140.
+La zona x=592–762 è riservata ai meter; gli intervalli fra controlli
+sono di 8–16 unità. LEARN mantiene spazio per il testo di attesa CC e
+resta nascosto nella vista rear, senza spostare gli altri controlli.
+I test verificano contenimento, assenza di intersezioni e hit-test
+alle quattro scale, in entrambe le viste. Gli screenshot generati dai test
+comprendono anche gli stati LEARN di selezione e attesa CC.
+Il fronte dispone Delay Llama a sinistra
 (x=38, larghezza 440), Waterfall al centro (x=484, larghezza 337),
 TubeDreamer a destra (x=827, larghezza 335), con inizio a y=74.
 Gli intervalli orizzontali fra queste sezioni sono di 6 unità.

@@ -62,6 +62,13 @@ ZenocloneAudioProcessorEditor::ZenocloneAudioProcessorEditor (ZenocloneAudioProc
     delay.setTooltip ("Bypass Delay Llama. Trails e Kill Dry sono nel pannello Rear & Trimmers.");
     waterfall.setTooltip ("Attiva o esclude Waterfall.");
     drive.setTooltip ("Attiva o esclude TubeDreamer.");
+    // MIDI Learn sui footswitch toggle
+    delay.addMouseListener (makeLearnHandler (*this, zeno::dl_active).release(), true);
+    waterfall.addMouseListener (makeLearnHandler (*this, zeno::wf_active).release(), true);
+    drive.addMouseListener (makeLearnHandler (*this, zeno::td_active).release(), true);
+    gain.addMouseListener (makeLearnHandler (*this, zeno::td_high_gain).release(), true);
+    gain.addMouseListener (makeLearnHandler (*this, zeno::td_fmod_active).release(), true);
+    tap.addMouseListener (makeLearnHandler (*this, zeno::dl_tap_hold_fb).release(), true);
     status.setFont (juce::FontOptions (12));
     status.setColour (juce::Label::textColourId, cream);
     status.setJustificationType (juce::Justification::centred);
@@ -217,10 +224,12 @@ void ZenocloneAudioProcessorEditor::resized()
 {
     canvas.setBounds (0, 0, 1200, 720);
     canvas.setTransform (juce::AffineTransform::scale ((float) getWidth()/1200));
-    presets.setBounds (278, 18, 245, 28);
-    loadButton.setBounds (534, 18, 52, 28); saveButton.setBounds (592, 18, 52, 28);
-    scale.setBounds (845, 18, 74, 28); rearButton.setBounds (932, 18, 219, 28);
-    learnGlobal.setBounds (906, 18, 38, 28); // tra scale e rear button, visibile
+    // One row in canvas coordinates: 8-unit gaps within groups, 12-16 between groups.
+    // Keep x=592..762 clear for the painted IN/OUT meters.
+    presets.setBounds (232, 18, 224, 28);
+    loadButton.setBounds (464, 18, 52, 28); saveButton.setBounds (524, 18, 52, 28);
+    learnGlobal.setBounds (778, 18, 152, 28);
+    scale.setBounds (942, 18, 68, 28); rearButton.setBounds (1022, 18, 140, 28);
     learnWF.setBounds (366, 126, 115, 27); learnDL.setBounds (489, 126, 115, 27);
     for (auto& c : controls)
         if (c)
@@ -265,16 +274,16 @@ void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
         for (int line = 0; line < 5; ++line) g.drawLine ((float) x+5+line*3, 16, (float) x+7+line*3, 702, 0.6f);
     }
     text (g, "ABSoft", { 45, 12, 72, 18 }, 14, turquoise, juce::Justification::centredLeft);
-    text (g, "Zenoclone", { 45, 30, 210, 26 }, 25, cream, juce::Justification::centredLeft);
-    text (g, "IN", { 666, 20, 22, 20 }, 10, cream);
-    text (g, "OUT", { 751, 20, 28, 20 }, 10, cream);
+    text (g, "Zenoclone", { 45, 30, 171, 26 }, 25, cream, juce::Justification::centredLeft);
+    text (g, "IN", { 592, 22, 22, 20 }, 10, cream);
+    text (g, "OUT", { 681, 22, 28, 20 }, 10, cream);
     const float peaks[] { processorRef.inputPeak.load(), processorRef.outputPeak.load() };
     for (int i = 0; i < 2; ++i)
     {
-        const auto x = 693.0f+89*i;
-        g.setColour (cream.withAlpha (0.15f)); g.fillRect (x, 25.0f, 45.0f, 8.0f);
+        const auto x = 620.0f+97*i;
+        g.setColour (cream.withAlpha (0.15f)); g.fillRect (x, 28.0f, 45.0f, 8.0f);
         g.setColour (peaks[i] >= 1 ? juce::Colour (0xffffad6e) : turquoise);
-        g.fillRect (x, 25.0f, 45*juce::jlimit (0.0f, 1.0f, peaks[i]), 8.0f);
+        g.fillRect (x, 28.0f, 45*juce::jlimit (0.0f, 1.0f, peaks[i]), 8.0f);
     }
     if (rearOpen)
     {
@@ -374,7 +383,7 @@ void ZenocloneAudioProcessorEditor::timerCallback()
     if (learnParam == -2)
     {
         // In attesa di selezione parametro: lampeggia il bottone
-        learnGlobal.setButtonText ("LEARN ◉");
+        learnGlobal.setButtonText ("LEARN...");
         learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.3f));
     }
     else if (learnParam >= 0)
