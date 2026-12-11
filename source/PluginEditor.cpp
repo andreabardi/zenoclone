@@ -265,6 +265,28 @@ void ZenocloneAudioProcessorEditor::paint (juce::Graphics& g)
 void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
 {
     g.fillAll (ink);
+    // Helper: pannello con effetto metallo spazzolato/anodizzato
+    auto drawMetalPanel = [&] (juce::Rectangle<float> r, juce::Colour base, int corner)
+    {
+        // Base scura
+        g.setColour (base.darker (0.18f));
+        g.fillRoundedRectangle (r, corner);
+        // Gradiente verticale per "metallo spazzolato"
+        juce::ColourGradient grad (base.brighter (0.12f), r.getCentreX(), r.getY(),
+                                   base.darker (0.25f), r.getCentreX(), r.getBottom(), false);
+        grad.addColour (0.35, base.brighter (0.05f));
+        grad.addColour (0.5, base);
+        grad.addColour (0.65, base.darker (0.08f));
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (r.reduced (1), corner - 1);
+        // Highlight superiore sottile
+        g.setColour (base.brighter (0.35f).withAlpha (0.18f));
+        g.fillRoundedRectangle (r.reduced (1).withTrimmedBottom (r.getHeight() * 0.65f), corner - 1);
+        // Bordo scuro
+        g.setColour (ink.withAlpha (0.45f));
+        g.drawRoundedRectangle (r, corner, 1.2f);
+    };
+
     for (const int x : { 0, 1176 })
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb88a55), (float) x, 0,
@@ -287,20 +309,20 @@ void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
     }
     if (rearOpen)
     {
-        g.setColour (ink.brighter (0.12f)); g.fillRoundedRectangle (38, 74, 1124, 507, 12);
-        g.setColour (turquoise); g.drawRoundedRectangle (38, 74, 1124, 507, 12, 1);
+        drawMetalPanel ({ 38, 74, 1124, 507 }, ink.brighter (0.12f), 12);
+        g.setColour (turquoise); g.drawRoundedRectangle (38, 74, 1124, 507, 12, 1.5f);
         text (g, "Rear & Trimmers", { 65, 89, 400, 30 }, 22, cream, juce::Justification::centredLeft);
         text (g, "Routing  /  Expression  /  Calibration", { 657, 92, 475, 24 }, 13, turquoise,
               juce::Justification::centredRight);
     }
     else
     {
-        g.setColour (purple); g.fillRoundedRectangle (38, 74, 440, 235, 12);
-        g.setColour (cream); g.fillRoundedRectangle (251, 118, 227, 191, 10);
-        g.setColour (turquoise); g.fillRoundedRectangle (38, 314, 440, 126, 10);
-        g.fillRoundedRectangle (38, 445, 440, 135, 10);
-        g.setColour (purple); g.fillRoundedRectangle (484, 74, 337, 506, 12);
-        g.setColour (turquoise); g.fillRoundedRectangle (827, 74, 335, 506, 12);
+        drawMetalPanel ({ 38, 74, 440, 235 }, purple, 12);       // Delay upper
+        drawMetalPanel ({ 251, 118, 227, 191 }, cream.darker (0.15f), 10); // Delay insert (metallo chiaro)
+        drawMetalPanel ({ 38, 314, 440, 126 }, turquoise, 10);  // Delay lower left
+        drawMetalPanel ({ 38, 445, 440, 135 }, turquoise, 10);  // Delay lower right
+        drawMetalPanel ({ 484, 74, 337, 506 }, purple, 12);     // Waterfall
+        drawMetalPanel ({ 827, 74, 335, 506 }, turquoise, 12);  // TubeDreamer
         text (g, "DELAY LLAMA", { 54, 87, 330, 27 }, 23, cream, juce::Justification::centredLeft);
         text (g, "WATERFALL", { 505, 87, 290, 27 }, 23, cream);
         text (g, "TUBEDREAMER", { 847, 87, 293, 27 }, 23, ink);
@@ -309,6 +331,7 @@ void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
         text (g, "FILTER MOD", { 853, 442, 280, 17 }, 10, ink);
         drawRobot (g);
     }
+    drawMetalPanel ({ 38, 587, 1124, 111 }, ink.brighter (0.1f), 14); // Footswitch strip
     g.setColour (turquoise.withAlpha (0.65f)); g.drawRoundedRectangle (38, 587, 1124, 111, 14, 1.5f);
     // Pianeta serigrafato, separato dalle superfici interattive.
     g.setColour (cream.withAlpha (0.85f)); g.fillEllipse (220, 612, 40, 40);
