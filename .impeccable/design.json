@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T15:59:48+01:00",
+  "title": "Design System: ABSoft Zenoclone",
+  "components": [
+    { "name": "Manopola", "kind": "custom", "refersTo": "rotary", "description": "Slider JUCE rotativo, doppio clic default, focus crema; disegno disabilitato al 40% di opacità." },
+    { "name": "Selettore", "kind": "input", "refersTo": "combo", "description": "ComboBox JUCE ink/cream con popup e highlight viola." },
+    { "name": "Pulsante", "kind": "button", "refersTo": "button", "description": "TextButton JUCE ink/cream; stato selezionato viola." },
+    { "name": "Footswitch", "kind": "custom", "description": "Button JUCE metallico con LED, focus turchese e hold a 500 ms per TAP e HG/F." },
+    { "name": "Rear & Trimmers", "kind": "custom", "description": "Vista alternativa di 26 parametri, quattro colonne, slider orizzontali, combo e toggle JUCE." },
+    { "name": "Meter IN/OUT", "kind": "custom", "description": "Indicatori turchesi, peak-warning da picco 1; refresh editor 30 Hz." }
+  ],
+  "narrative": {
+    "overview": "L'autorità visiva confermata è la fotografia references/zenotron-outboard.jpg. Questo documento registra l'implementazione, non propone un redesign né una metafora aggiuntiva: campi viola e turchesi su base blu notte, manopole crema smerlate, footswitch metallici e fianchetti in legno.",
+    "keyCharacteristics": [
+      "Pannelli colorati e controlli fisicamente riconoscibili.",
+      "Gerarchia compatta con etichette, valori numerici e LED.",
+      "Un'unica tela scalata uniformemente; vista frontale e vista Rear & Trimmers."
+    ],
+    "rules": [],
+    "dos": [
+      "Do preservare la fotografia fissata come riferimento e l'identità ABSoft Zenoclone.",
+      "Do mantenere scala uniforme e rapporto 5:3 nelle quattro dimensioni disponibili.",
+      "Do distinguere stato acceso/spento anche con testo e conservare i segnali di focus.",
+      "Do verificare interazioni e leggibilità nella DAW Windows oltre agli screenshot."
+    ],
+    "donts": [
+      "Don't sostituire la direzione esistente con un tema web o una nuova metafora.",
+      "Don't incorporare la fotografia o riutilizzare il marchio JAM nel plugin.",
+      "Don't dichiarare una famiglia tipografica non fissata dal codice.",
+      "Don't confondere l'ordine visivo con la catena audio o dichiarare accessibilità certificata."
+    ]
+  },
+  "extensions": {
+    "shadows": [
+      {
+        "name": "rotary",
+        "value": "juce::DropShadow(black.withAlpha(0.35f), 5, {2, 3})",
+        "purpose": "Ombra della manopola disegnata in JUCE; non CSS."
+      }
+    ],
+    "motion": [
+      { "name": "editor-refresh", "value": "30 Hz", "purpose": "Aggiornamento meter, LED, stato ed expression." },
+      { "name": "footswitch-hold", "value": "500 ms", "purpose": "Soglia di hold TAP e HG/F." },
+      { "name": "tooltip-delay", "value": "700 ms", "purpose": "Ritardo TooltipWindow." }
+    ],
+    "breakpoints": [],
+    "platform": "Native Windows VST3 JUCE",
+    "units": "Unità logiche della tela JUCE al 100%; px è una notazione portabile, non CSS.",
+    "fontResolution": "juce::FontOptions senza famiglia esplicita; default JUCE della piattaforma.",
+    "canvas": {
+      "width": 1200,
+      "height": 720,
+      "aspectRatio": "5:3",
+      "freeResize": false,
+      "scalePercentages": [75, 100, 125, 150],
+      "reflow": false
+    },
+    "disabledRotaryOpacity": 0.4,
+    "componentPreview": "Nessun HTML/CSS sintetico: i componenti sono nativi JUCE, non implementazioni web.",
+    "verificationLimits": [
+      "Screenshot front/rear a 1200x720; stati interattivi non dimostrati dalle immagini.",
+      "Test integrali mouse/tastiera nelle DAW e a tutte le scale non certificati da questa documentazione.",
+      "Accessibilità, screen reader e contrasto non certificati.",
+      "Detector CSS non applicabile alla piattaforma nativa."
+    ],
+    "sources": [
+      "source/ui/ZenLookAndFeel.h",
+      "source/PluginEditor.cpp",
+      "source/PluginEditor.h",
+      "PRODUCT.md",
+      ".impeccable/surfaces/plugin-editor.md",
+      ".impeccable/review/front-1200.png",
+      ".impeccable/review/rear-1200.png",
+      "references/zenotron-outboard.jpg"
+    ]
+  }
+}

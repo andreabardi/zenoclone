@@ -2,6 +2,7 @@
 #include "dsp/WaterfallDSP.h"
 #include "dsp/DelayLlamaDSP.h"
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "parameters/FactoryPresets.h"
 #include <iostream>
 #include <stdexcept>
@@ -96,7 +97,91 @@ void analogTests (double rate)
     std::cout << "Analog KCL/compander/clock PASS " << rate
               << " Hz; BBD rms 8kHz 20/600ms=" << fast << '/' << slow << '\n';
 }
-int main()
+void editorTests (const juce::File& captureDirectory)
+{
+    ZenocloneAudioProcessor processor;
+    ZenocloneAudioProcessorEditor editor (processor);
+    auto visit = [] (juce::Component& root, auto&& fn, auto&& self) -> void {
+        fn (root);
+        for (auto* child : root.getChildren()) self (*child, fn, self);
+    };
+    int attached = 0;
+    visit (editor, [&] (juce::Component& c) {
+        if (dynamic_cast<juce::Slider*> (&c) || dynamic_cast<juce::ComboBox*> (&c)
+            || dynamic_cast<juce::ToggleButton*> (&c))
+        {
+            for (const auto& spec : zeno::specs)
+                if (c.getName() == spec.name)
+                {
+                    ++attached;
+                    if (auto* s = dynamic_cast<juce::Slider*> (&c)) s->setValue (spec.max, juce::sendNotificationSync);
+                    if (auto* s = dynamic_cast<juce::ComboBox*> (&c)) s->setSelectedId ((int) spec.max+1, juce::sendNotificationSync);
+                    if (auto* s = dynamic_cast<juce::ToggleButton*> (&c)) s->setToggleState (true, juce::sendNotificationSync);
+                    check (std::abs (processor.parameters.getRawParameterValue (spec.id)->load()-spec.max)
+                           < std::max (0.001f, spec.max*1e-5f), "UI -> APVTS attachment");
+                }
+        }
+    }, visit);
+    check (attached == 52, "Numero controlli collegati");
+    processor.applyFactoryPreset (0);
+    visit (editor, [&] (juce::Component& c) {
+        if (auto* f = dynamic_cast<zenui::FootSwitch*> (&c))
+        {
+            if (f->getName() == "DL") { f->shortPress(); check (processor.parameters.getRawParameterValue ("dl_active")->load() == 1, "Foot DL"); }
+            if (f->getName() == "WF") { f->shortPress(); check (processor.parameters.getRawParameterValue ("wf_active")->load() == 1, "Foot WF"); }
+            if (f->getName() == "TD") { f->shortPress(); check (processor.parameters.getRawParameterValue ("td_active")->load() == 1, "Foot TD"); }
+            if (f->getName() == "HG / F")
+            {
+                f->shortPress(); f->holdStart();
+                check (processor.parameters.getRawParameterValue ("td_high_gain")->load() == 1, "Foot HG");
+                check (processor.parameters.getRawParameterValue ("td_fmod_active")->load() == 1, "Hold F");
+            }
+            if (f->getName() == "TAP")
+            {
+                f->shortPress(); f->holdStart();
+                check (processor.parameters.getRawParameterValue ("dl_tap_hold_fb")->load() == 1, "Hold TAP");
+                f->holdEnd();
+                check (processor.parameters.getRawParameterValue ("dl_tap_hold_fb")->load() == 0, "Release TAP");
+            }
+        }
+    }, visit);
+    processor.applyFactoryPreset (0);
+    if (captureDirectory != juce::File())
+    {
+        check (captureDirectory.createDirectory().wasOk(), "Directory screenshot");
+        auto capture = [&] (ZenocloneAudioProcessorEditor& target, const juce::String& name) {
+            const auto image = target.createComponentSnapshot (target.getLocalBounds(), true);
+            check (image.isValid(), "Snapshot UI");
+            auto stream = captureDirectory.getChildFile (name+".png").createOutputStream();
+            if (stream) { stream->setPosition (0); stream->truncate(); }
+            check (stream != nullptr && juce::PNGImageFormat().writeImageToStream (image, *stream), "Scrittura PNG UI");
+        };
+        for (const int width : { 900, 1200, 1800 })
+            for (const bool rear : { false, true })
+            {
+                visit (editor, [&] (juce::Component& c) {
+                    if (c.getName() == "UI Scale")
+                        if (auto* box = dynamic_cast<juce::ComboBox*> (&c))
+                            box->setSelectedId (width/12, juce::sendNotificationSync);
+                }, visit);
+                check (editor.getWidth() == width && editor.getHeight() == width*3/5, "Scala UI");
+                editor.setRearVisible (rear);
+                capture (editor, juce::String (rear ? "rear-" : "front-")+juce::String (width));
+            }
+        for (const auto* id : { "td_active", "wf_active", "dl_active", "td_fmod_active",
+                               "exp_wf_enable", "exp_dl_enable" })
+            processor.parameters.getRawParameterValue (id)->store (1);
+        ZenocloneAudioProcessorEditor activeEditor (processor);
+        capture (activeEditor, "active-expression-1200");
+        processor.stateRejected.store (true);
+        ZenocloneAudioProcessorEditor errorEditor (processor);
+        errorEditor.setRearVisible (true);
+        capture (errorEditor, "error-rear-1200");
+    }
+    std::cout << "Editor: 52 attachments, footswitch actions, rear and scaling PASS\n";
+}
+
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juce;
 #ifdef _DEBUG
@@ -104,6 +189,8 @@ int main()
 #endif
     try
     {
+        editorTests (argc == 3 && juce::String (argv[1]) == "--ui-snapshots"
+                     ? juce::File (juce::String (argv[2])) : juce::File());
         for (const double rate : { 44100., 48000., 88200., 96000., 192000. })
         {
             analogTests (rate);
@@ -216,9 +303,11 @@ int main()
         const char invalid[] = "old v1 preset";
         check (! processor.loadState (invalid, sizeof invalid), "Stato invalido accettato");
         check (processor.parameters.getRawParameterValue ("wf_active")->load() == 1, "Stato alterato dopo rifiuto");
+        check (processor.stateRejected.load(), "Errore stato non segnalato");
         for (size_t index = 0; index < zeno::presetNames.size(); ++index)
         {
             processor.applyFactoryPreset (index);
+            check (! processor.stateRejected.load(), "Errore non cancellato dopo factory preset");
             for (size_t i = 0; i < zeno::parameterCount; ++i)
             {
                 const auto v = processor.parameters.getRawParameterValue (zeno::specs[i].id)->load();

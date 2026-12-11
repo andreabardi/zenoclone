@@ -205,5 +205,6 @@ void ZenocloneAudioProcessor::applyFactoryPreset (size_t index)
     midiExpression[0].store (-1); midiExpression[1].store (-1);
     restoreBeat.store (500); restoreTapped.store (0);
     restoreRevision.fetch_add (1, std::memory_order_release);
+    stateRejected.store (false);
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ZenocloneAudioProcessor(); }

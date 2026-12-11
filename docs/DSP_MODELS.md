@@ -4,7 +4,8 @@
 
 Modelli ibridi white-box/grey-box, non replica circuitale completa né emulazione già
 calibrata contro uno Zenotron. Non abbiamo schemi, BOM verificata, acquisizioni di
-risposta, THD o registrazioni A/B dell'hardware. La UI resta provvisoria, su richiesta.
+risposta, THD o registrazioni A/B dell'hardware. La UI nativa usa la foto come
+riferimento visivo; non certifica la corrispondenza sonora con l'hardware.
 
 Fonti lette: specifica unificata v2, manuale `online_manual_final.pdf`, documento
 `JAM_ZENOTRON_Chip_DSP.md` e i riferimenti web seguenti.
