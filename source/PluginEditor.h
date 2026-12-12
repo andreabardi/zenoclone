@@ -12,9 +12,11 @@ public:
     void setRearVisible (bool);
     void showCCClearMenu (zeno::Param, const juce::MouseEvent&);
 private:
-    // Forward declaration per static method
     struct LearnClickHandler;
-    static std::unique_ptr<LearnClickHandler> makeLearnHandler (ZenocloneAudioProcessorEditor&, zeno::Param);
+    void attachLearn (juce::Component&, zeno::Param);
+    std::vector<std::unique_ptr<LearnClickHandler>> handlers;
+    juce::Image panel;
+    std::array<int, 3> previousCC { -2, -2, -2 };
     struct Control
     {
         juce::Label label;

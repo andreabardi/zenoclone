@@ -32,7 +32,7 @@ public:
     void push (float x) noexcept
     {
         data[write] = x;
-        write = (write + 1) % data.size();
+        if (++write == data.size()) write = 0;
         valid = std::min (valid + 1, data.size());
     }
     float read (float delay) const noexcept
@@ -42,7 +42,8 @@ public:
         const auto t = delay - (float) whole;
         auto at = [this] (size_t age)
         {
-            return age > valid ? 0.0f : data[(write + data.size() - age) % data.size()];
+            if (age > valid) return 0.0f;
+            return data[write >= age ? write - age : data.size() - (age - write)];
         };
         const auto a = at (whole - 1), b = at (whole), c = at (whole + 1), d = at (whole + 2);
         return b + 0.5f * t * (c - a + t * (2*a - 5*b + 4*c - d + t * (3*(b-c) + d-a)));

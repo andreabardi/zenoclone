@@ -42,16 +42,35 @@ public:
             g.setColour (cream.withAlpha (0.6f));
             g.fillEllipse (cx+std::sin (a)*(r+7)-1, cy-std::cos (a)*(r+7)-1, 2, 2);
         }
-        juce::Path shape;
-        for (int i = 0; i < 160; ++i)
+        const juce::Rectangle<int> key (x, y, w, h);
+        auto it = std::find_if (knobs.begin(), knobs.end(), [key] (const auto& k) { return k.bounds == key; });
+        if (it == knobs.end())
         {
-            const auto a = juce::MathConstants<float>::twoPi*(float) i/160;
-            const auto radius = r*(0.95f+0.05f*std::cos (a*10));
-            const auto px = cx+std::sin (a)*radius, py = cy-std::cos (a)*radius;
-            if (i == 0) shape.startNewSubPath (px, py); else shape.lineTo (px, py);
+            if (knobs.size() == 32) knobs.clear();
+            knobs.emplace_back();
+            it = std::prev (knobs.end());
+            it->bounds = key;
+            for (int i = 0; i < 160; ++i)
+            {
+                const auto a = juce::MathConstants<float>::twoPi*(float) i/160;
+                const auto radius = r*(0.95f+0.05f*std::cos (a*10));
+                const auto px = cx+std::sin (a)*radius, py = cy-std::cos (a)*radius;
+                if (i == 0) it->shape.startNewSubPath (px, py); else it->shape.lineTo (px, py);
+            }
+            it->shape.closeSubPath();
+            const auto area = it->shape.getBounds().getSmallestIntegerContainer().expanded (6);
+            it->origin = area.getPosition() + juce::Point<int> (2, 3);
+            it->shadow = juce::Image (juce::Image::SingleChannel, area.getWidth(), area.getHeight(), true);
+            {
+                juce::Graphics mask (it->shadow);
+                mask.setColour (juce::Colours::white);
+                mask.fillPath (it->shape, juce::AffineTransform::translation (-(float) area.getX(), -(float) area.getY()));
+            }
+            it->shadow.getPixelData()->applySingleChannelBoxBlurEffect (5);
         }
-        shape.closeSubPath();
-        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), 5, { 2, 3 }).drawForPath (g, shape);
+        const auto& shape = it->shape;
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.drawImageAt (it->shadow, it->origin.x, it->origin.y, true);
         g.setGradientFill (juce::ColourGradient (cream.brighter (0.16f), cx-r, cy-r,
                                                cream.darker (0.15f), cx+r, cy+r, false));
         g.fillPath (shape);
@@ -66,6 +85,15 @@ public:
         }
         g.endTransparencyLayer();
     }
+private:
+    struct Knob
+    {
+        juce::Rectangle<int> bounds;
+        juce::Path shape;
+        juce::Point<int> origin;
+        juce::Image shadow;
+    };
+    std::vector<Knob> knobs;
 };
 
 class FootSwitch final : public juce::Button, private juce::Timer

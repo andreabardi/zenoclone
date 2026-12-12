@@ -26,6 +26,8 @@ public:
         compressor.envelope = expander.envelope = 0;
         preState = deInput = deOutput = activity = 0;
     }
+    // Durante il reset continuo solo il generatore di rumore conserva lo stato.
+    void advanceSilent() noexcept { random.noise(); }
     float process (float input, float ms) noexcept
     {
         const auto clock = analog::clockHz (stages, ms);

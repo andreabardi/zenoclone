@@ -12,6 +12,7 @@ public:
     {
         sampleRate = rate;
         current = target = values;
+        movingCount = 0;
         voicing = values[td_voicing]; leftRoute = values[dl_left_routing]; pad = 1;
         coefficient = 1 - std::exp (-1.0f / (0.015f * (float) rate));
         td.prepare (rate); wf.prepare (rate); dl.prepare (rate, values);
@@ -19,16 +20,28 @@ public:
     }
     void beginBlock (const Values& values, double bpm, unsigned taps = 0) noexcept
     {
-        target = values;
+        for (size_t i = 0; i < parameterCount; ++i)
+        {
+            if (values[i] == target[i]) continue;
+            target[i] = values[i];
+            if (specs[i].kind == Kind::continuous || specs[i].kind == Kind::boolean)
+            {
+                if (std::find (moving.begin(), moving.begin() + movingCount, i) == moving.begin() + movingCount)
+                    moving[movingCount++] = i;
+            }
+            else current[i] = values[i];
+        }
         dl.beginBlock (target, bpm, taps);
     }
     std::array<float, 2> process (std::array<float, 2> input) noexcept
     {
-        for (size_t i = 0; i < parameterCount; ++i)
+        for (size_t j = 0; j < movingCount;)
         {
-            if (specs[i].kind == Kind::continuous || specs[i].kind == Kind::boolean)
-                current[i] += coefficient * (target[i] - current[i]);
-            else current[i] = target[i];
+            const auto i = moving[j];
+            const float previous = current[i];
+            current[i] += coefficient * (target[i] - previous);
+            if (current[i] == previous) moving[j] = moving[--movingCount];
+            else ++j;
         }
         // Voicing e routing discreti crossfadati; nessuna riallocazione al cambio oversampling.
         current[td_voicing] = voicing += coefficient * (target[td_voicing] - voicing);
@@ -55,6 +68,8 @@ private:
     double sampleRate = 48000;
     float coefficient = 0.001f, voicing = 0, leftRoute = 0, pad = 1;
     Values current {}, target {};
+    std::array<size_t, parameterCount> moving {};
+    size_t movingCount = 0;
     std::array<float, 3> routing {};
     TubedreamerDSP td;
     WaterfallDSP wf;

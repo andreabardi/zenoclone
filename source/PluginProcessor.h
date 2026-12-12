@@ -5,7 +5,8 @@
 #include "dsp/Engine.h"
 
 //==============================================================================
-class ZenocloneAudioProcessor final : public juce::AudioProcessor
+class ZenocloneAudioProcessor final : public juce::AudioProcessor, private juce::Timer,
+                                     private juce::AudioProcessorParameter::Listener
 {
 public:
     //==============================================================================
@@ -52,8 +53,10 @@ public:
 
     // MIDI Learn Globale: -1 = inattivo, altrimenti indice parametro (0..parameterCount-1)
     std::atomic<int> learnTargetParam { -1 };
-    // Mapping CC -> parametro per tutti i 56 parametri
-    std::array<std::atomic<int>, zeno::parameterCount> midiCCMap {};
+    int mapping (size_t i) const noexcept { return midiCCMap[i].load(); }
+    void setMapping (size_t i, int cc) noexcept;
+    float parameterValue (size_t i) const noexcept;
+    void dispatchMidiNotifications();
 
     // MIDI Learn legacy (solo EXP WF/DL) - mantenuto per compatibilità
     std::atomic<int> learnTarget { -1 }, learnedCC { -1 };
@@ -64,6 +67,23 @@ public:
     std::atomic<bool> stateRejected { false };
 
 private:
+    void timerCallback() override { dispatchMidiNotifications(); }
+    void parameterValueChanged (int, float) override;
+    void parameterGestureChanged (int, bool) override {}
+    void rebuildMappings() noexcept;
+    std::array<std::atomic<int>, zeno::parameterCount> midiCCMap {};
+    std::atomic<unsigned> mappingRevision { 0 };
+    unsigned seenMapping = 0;
+    std::array<uint64_t, 128> destinations {};
+    std::array<juce::RangedAudioParameter*, zeno::parameterCount> params {};
+    std::array<std::array<float, 128>, zeno::parameterCount> ccValues {};
+    // Parte alta: revisione host/preset. Parte bassa: sequenza + CC (zero = nessun evento).
+    std::array<std::atomic<uint64_t>, zeno::parameterCount> pending {};
+    struct Notification { size_t index; uint64_t token; };
+    std::array<Notification, 2048> events {};
+    juce::AbstractFifo notifications { (int) events.size() };
+    uint32_t sequence = 0;
+    std::atomic<uint64_t> overflow { 0 };
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed) noexcept;
     zeno::Values readParameters() const noexcept;
     std::array<std::atomic<float>*, zeno::parameterCount> raw {};

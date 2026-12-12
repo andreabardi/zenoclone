@@ -38,15 +38,16 @@ public:
     {
         std::array<float, 2> voiced {};
         const auto high = p[td_high_gain];
-        const auto gain = logMap (1, 100, p[td_gain]*0.01f) * lerp (1, 2, high);
+        hpf[0].prepare (lerp (analog::tdFullHz, analog::tdTraditionalHz, p[td_voicing]), sampleRate);
+        hpf[1].k = hpf[0].k;
         for (size_t c = 0; c < 2; ++c)
-            voiced[c] = input[c] - hpf[c].low (input[c],
-                lerp (analog::tdFullHz, analog::tdTraditionalHz, p[td_voicing]), sampleRate);
+            voiced[c] = input[c] - hpf[c].low (input[c]);
         std::array<float, 2> wet {};
         const auto active = p[td_active] > 0.001f;
         const auto selected = (int) std::lround (p[global_oversampling]);
         if (active)
         {
+            const auto gain = logMap (1, 100, p[td_gain]*0.01f) * lerp (1, 2, high);
             // Un solo percorso (quello selezionato): la latenza resta costante
             // (latency = max(delays)) e il wet e' allineato a quella latenza,
             // quindi il cambio di oversampling non altera la latenza riportata.
@@ -78,7 +79,7 @@ public:
         }
         lfo.advance (p[td_fmod_speed], sampleRate);
         const auto f = p[td_filter]*0.01f;
-        const auto mod = std::clamp (logMap (250, 2200, f)
+        const auto mod = p[td_fmod_active] == 0 ? 0.0f : std::clamp (logMap (250, 2200, f)
             * std::pow (2.0f, 3*p[td_fmod_depth]*0.01f*lfo.value (0)), 120.0f, 14000.0f);
         const auto cutoff = logMap (800, 12000, f);
         const auto toneCoefficients = SVFilter::coefficients (lerp (cutoff, mod, p[td_fmod_active]),

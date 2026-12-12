@@ -61,7 +61,7 @@ Eventuali vecchi bundle `ABSoft Zenoclone.vst3` nella directory `build/`
 appartengono allo scaffolding precedente e non sono i prodotti aggiornati.
 
 Ultima verifica: configurazione, build e CTest Debug/Release terminati con codice 0;
-nome `Zenoclone`, produttore `ABSoft`, versione `0.0.1`.
+nome `Zenoclone`, produttore `ABSoft`, versione `0.0.2`.
 Il bundle contiene la DLL x64 e `Contents\Resources\moduleinfo.json`.
 Il linking incrementale è disabilitato sul solo target VST3 Debug per evitare
 un file `.ilk` nel bundle.

@@ -1,6 +1,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "parameters/FactoryPresets.h"
+#include <bit>
+
+static_assert (zeno::parameterCount <= 64 && std::atomic<uint64_t>::is_always_lock_free);
+static thread_local juce::AudioProcessorParameter* notifying = nullptr;
+static constexpr uint64_t generationMask = 0xffffffff00000000ULL;
 
 static_assert (std::atomic<float>::is_always_lock_free);
 static_assert (std::atomic<int>::is_always_lock_free);
@@ -14,10 +19,76 @@ ZenocloneAudioProcessor::ZenocloneAudioProcessor()
     for (size_t i = 0; i < zeno::parameterCount; ++i)
     {
         raw[i] = parameters.getRawParameterValue (zeno::specs[i].id);
+        auto* p = params[i] = parameters.getParameter (zeno::specs[i].id);
+        jassert (p->getParameterIndex() == (int) i);
+        const auto& spec = zeno::specs[i];
+        for (size_t v = 0; v < 128; ++v)
+        {
+            const auto value = spec.min + ((float) v * (1.0f / 127.0f)) * (spec.max - spec.min);
+            ccValues[i][v] = p->convertFrom0to1 (p->convertTo0to1 (value));
+        }
+        p->addListener (this);
         midiCCMap[i].store (-1, std::memory_order_relaxed);
     }
+    startTimerHz (100);
 }
-ZenocloneAudioProcessor::~ZenocloneAudioProcessor() = default;
+ZenocloneAudioProcessor::~ZenocloneAudioProcessor()
+{
+    stopTimer();
+    for (auto* p : params) p->removeListener (this);
+}
+
+void ZenocloneAudioProcessor::setMapping (size_t i, int cc) noexcept
+{
+    if (i >= params.size() || cc < -1 || cc > 127) return;
+    midiCCMap[i].store (cc, std::memory_order_relaxed);
+    mappingRevision.fetch_add (1, std::memory_order_release);
+}
+
+void ZenocloneAudioProcessor::rebuildMappings() noexcept
+{
+    seenMapping = mappingRevision.load (std::memory_order_acquire);
+    destinations.fill (0);
+    for (size_t i = 0; i < params.size(); ++i)
+        if (const int cc = mapping (i); cc >= 0) destinations[(size_t) cc] |= uint64_t{1} << i;
+}
+
+void ZenocloneAudioProcessor::parameterValueChanged (int index, float)
+{
+    const auto i = (size_t) index;
+    if (notifying != params[i])
+        pending[i].store ((pending[i].load() & generationMask) + (uint64_t{1} << 32));
+}
+
+float ZenocloneAudioProcessor::parameterValue (size_t i) const noexcept
+{
+    const auto token = pending[i].load();
+    return (uint32_t) token != 0 ? ccValues[i][token & 127] : raw[i]->load (std::memory_order_relaxed);
+}
+
+void ZenocloneAudioProcessor::dispatchMidiNotifications()
+{
+    jassert (juce::MessageManager::getInstance()->isThisTheMessageThread());
+    auto publish = [this] (Notification event)
+    {
+        const auto i = event.index;
+        const auto current = pending[i].load();
+        if ((uint32_t) current == 0 || ((current ^ event.token) & generationMask) != 0) return;
+        auto* p = params[i];
+        const juce::ScopedValueSetter<juce::AudioProcessorParameter*> guard (notifying, p);
+        p->setValueNotifyingHost (p->convertTo0to1 (ccValues[i][event.token & 127]));
+        pending[i].compare_exchange_strong (event.token, current & generationMask);
+    };
+    auto lost = overflow.exchange (0);
+    const auto batch = notifications.read (notifications.getNumReady());
+    batch.forEach ([&] (int n) { publish (events[(size_t) n]); });
+    // Host fermo o coda satura: recupera almeno l'ultimo valore per controllo.
+    for (; lost; lost &= lost - 1)
+    {
+        const auto i = (size_t) std::countr_zero (lost);
+        publish ({ i, pending[i].load() });
+    }
+}
 const juce::String ZenocloneAudioProcessor::getName() const { return JucePlugin_Name; }
 bool ZenocloneAudioProcessor::acceptsMidi() const { return true; }
 bool ZenocloneAudioProcessor::producesMidi() const { return false; }
@@ -34,7 +105,7 @@ zeno::Values ZenocloneAudioProcessor::readParameters() const noexcept
     zeno::Values values {};
     for (size_t i = 0; i < zeno::parameterCount; ++i)
     {
-        const auto v = raw[i]->load (std::memory_order_relaxed);
+        const auto v = parameterValue (i);
         const auto& spec = zeno::specs[i];
         values[i] = std::isfinite (v) ? std::clamp (v, spec.min, spec.max) : spec.initial;
     }
@@ -99,41 +170,33 @@ void ZenocloneAudioProcessor::process (juce::AudioBuffer<float>& buffer, juce::M
             if (metadata.numBytes != 3 || (metadata.data[0] & 0xf0) != 0xb0) continue;
             const int cc = metadata.data[1];
             const int midiVal = metadata.data[2];
+            if (cc > 127 || midiVal > 127) continue;
 
             // --- MIDI Learn Globale ---
             const auto learnParam = learnTargetParam.load (std::memory_order_relaxed);
             if (learnParam >= 0 && learnParam < (int) zeno::parameterCount)
             {
-                midiCCMap[(size_t) learnParam].store (cc, std::memory_order_relaxed);
+                setMapping ((size_t) learnParam, cc);
                 learnTargetParam.store (-1, std::memory_order_relaxed);
             }
 
-            // Applica CC ai parametri mappati
-            for (size_t i = 0; i < zeno::parameterCount; ++i)
+            if (seenMapping != mappingRevision.load (std::memory_order_acquire)) rebuildMappings();
+            for (auto mask = destinations[(size_t) cc]; mask; mask &= mask - 1)
             {
-                if (midiCCMap[i].load (std::memory_order_relaxed) == cc)
+                const auto i = (size_t) std::countr_zero (mask);
+                if (++sequence >= (1u << 25)) sequence = 1;
+                auto previous = pending[i].load();
+                const auto token = (previous & generationMask) | (sequence << 7) | (unsigned) midiVal;
+                if (! pending[i].compare_exchange_strong (previous, token))
                 {
-                    const auto& spec = zeno::specs[i];
-                    float normVal = (float) midiVal * (1.0f / 127.0f);
-                    // Converte da 0..1 al range del parametro
-                    float paramVal;
-                    if (spec.kind == zeno::Kind::choice)
-                    {
-                        // Conta le scelte dalla stringa (separate da |)
-                        int choiceCount = 1;
-                        for (const char* p = spec.choices; *p; ++p)
-                            if (*p == '|') ++choiceCount;
-                        paramVal = normVal * (float) (choiceCount - 1);
-                    }
-                    else
-                        paramVal = spec.min + normVal * (spec.max - spec.min);
-                    
-                    if (auto* param = parameters.getParameter (spec.id))
-                    {
-                        param->setValueNotifyingHost (param->convertTo0to1 (paramVal));
-                        midiChanged = true;
-                    }
+                    if ((previous & generationMask) != (token & generationMask)) continue;
+                    if (! pending[i].compare_exchange_strong (previous, token)) continue;
                 }
+                values[i] = ccValues[i][(size_t) midiVal];
+                midiChanged = true;
+                const auto slot = notifications.write (1);
+                if (slot.blockSize1) events[(size_t) slot.startIndex1] = { i, token };
+                else overflow.fetch_or (uint64_t{1} << i);
             }
 
             // --- MIDI Learn Legacy (EXP WF/DL) ---
@@ -186,6 +249,9 @@ juce::AudioProcessorEditor* ZenocloneAudioProcessor::createEditor() { return new
 void ZenocloneAudioProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
     auto state = parameters.copyState();
+    for (size_t i = 0; i < params.size(); ++i)
+        if (const auto token = pending[i].load(); (uint32_t) token != 0)
+            state.getChildWithProperty ("id", zeno::specs[i].id).setProperty ("value", ccValues[i][token & 127], nullptr);
     state.setProperty ("schemaVersion", 2, nullptr);
     state.setProperty ("beatMs", savedBeat.load(), nullptr);
     state.setProperty ("tapped", savedTapped.load(), nullptr);
@@ -227,8 +293,17 @@ bool ZenocloneAudioProcessor::loadState (const void* data, int bytes)
     if (! std::isfinite (beat) || beat < 80 || beat > 2400 || flags < 0 || flags > 3
         || ccWF < -1 || ccWF > 127 || ccDL < -1 || ccDL > 127) return reject();
     // Ripristina midiCCMap
-    for (size_t i = 0; i < zeno::parameterCount; ++i)
-        midiCCMap[i].store ((int) state.getProperty ("midiCC_" + juce::String (i), -1), std::memory_order_relaxed);
+    std::array<int, zeno::parameterCount> restored {};
+    for (size_t i = 0; i < restored.size(); ++i)
+    {
+        restored[i] = (int) state.getProperty ("midiCC_" + juce::String (i), -1);
+        if (restored[i] < -1 || restored[i] > 127) return reject();
+    }
+    for (size_t i = 0; i < restored.size(); ++i)
+    {
+        setMapping (i, restored[i]);
+        parameterValueChanged ((int) i, 0);
+    }
     // TAP è un evento, non uno stato da riattivare al richiamo.
     for (auto child : state)
         if (child.getProperty ("id").toString() == "dl_tap_trigger") child.setProperty ("value", 0, nullptr);
@@ -247,7 +322,8 @@ void ZenocloneAudioProcessor::applyFactoryPreset (size_t index)
     const auto values = zeno::factoryPreset (index);
     for (size_t i = 0; i < zeno::parameterCount; ++i)
     {
-        auto* p = parameters.getParameter (zeno::specs[i].id);
+        parameterValueChanged ((int) i, 0);
+        auto* p = params[i];
         p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (values[i])); p->endChangeGesture();
     }
     midiExpression[0].store (-1); midiExpression[1].store (-1);

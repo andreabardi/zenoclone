@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(Zenoclone VERSION 0.0.1 LANGUAGES C CXX)
+project(Zenoclone VERSION 0.0.2 LANGUAGES C CXX)
 
 # Il progetto è costruito esclusivamente per Windows (formato VST3).
 if(NOT WIN32)
@@ -25,7 +25,7 @@ if(NOT ZENOCLONE_JUCE_VERSION VERSION_EQUAL "9.0.7")
 endif()
 
 juce_add_plugin(Zenoclone
-    VERSION 0.0.1
+    VERSION ${PROJECT_VERSION}
     COMPANY_NAME "ABSoft"
     PRODUCT_NAME "Zenoclone"
     DESCRIPTION "Emulazione del multieffetto JAM Pedals Zenotron"

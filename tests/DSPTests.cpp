@@ -329,8 +329,9 @@ void cpuReference (const juce::File& file, bool compare)
     juce::MemoryOutputStream rendered;
     for (const double rate : { 44100., 48000., 88200., 96000., 192000. })
         for (const int blockSize : { 64, 512 })
-            for (int scenario = 0; scenario < 6; ++scenario)
+            for (int scenario = 0; scenario < 8; ++scenario)
             {
+                if (scenario >= 6 && rate != 48000) continue;
                 ZenocloneAudioProcessor processor;
                 auto set = [&] (zeno::Param id, float v) {
                     processor.parameters.getRawParameterValue (zeno::specs[id].id)->store (v);
@@ -349,12 +350,25 @@ void cpuReference (const juce::File& file, bool compare)
                 rendered.writeInt (processor.getLatencySamples());
                 juce::AudioBuffer<float> buffer (2, blockSize);
                 juce::MidiBuffer midi;
-                const int blocks = (int) std::ceil (rate * 0.8 / blockSize);
+                const int blocks = (int) std::ceil (rate * (scenario >= 6 ? 14.0 : 0.8) / blockSize);
                 std::vector<double> times;
                 times.reserve ((size_t) blocks);
                 for (int b = 0; b < blocks; ++b)
                 {
                     midi.clear();
+                    if (scenario == 6)
+                    {
+                        if (b == 0) set (zeno::dl_active, 0);
+                        if (b == blocks*11/14) set (zeno::dl_active, 1);
+                        if (b == blocks*12/14) set (zeno::dl_active, 0);
+                        if (b > blocks*13/14 && b % 17 == 0) processor.applyFactoryPreset ((size_t) b % 32);
+                    }
+                    if (scenario == 7 && b == 0)
+                    {
+                        set (zeno::dl_repeats_l, 98); set (zeno::dl_repeats_r, 98);
+                        set (zeno::dl_time_l, 600); set (zeno::dl_time_r, 530);
+                    }
+                    if (scenario == 7 && b == blocks/14) set (zeno::dl_active, 0);
                     if (scenario == 5 && b % 13 == 0)
                     {
                         const float t = (float) (b % 101) / 100;
@@ -375,7 +389,7 @@ void cpuReference (const juce::File& file, bool compare)
                         {
                             const auto sample = b*blockSize+n;
                             const auto t = sample/rate;
-                            buffer.setSample (c, n, t < 0.4
+                            buffer.setSample (c, n, t < 0.4 || (scenario == 6 && t >= 11 && t < 11.6)
                                 ? 0.18f * (float) std::sin (t*(c == 0 ? 1382.3 : 2173.1))
                                   + (sample % 997 == 0 ? 0.3f : 0.0f) : 0.0f);
                         }
@@ -447,6 +461,52 @@ void profileEditor()
         }
 }
 
+void mappedMidiTests()
+{
+    ZenocloneAudioProcessor processor, reference;
+    for (auto* p : { &processor, &reference }) p->prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> audio (2, 512), dry (2, 512);
+    for (int c = 0; c < 2; ++c)
+        for (int n = 0; n < 512; ++n)
+            audio.setSample (c, n, 0.1f);
+    dry.makeCopyOf (audio);
+    juce::MidiBuffer midi, empty;
+    processor.learnTargetParam.store (zeno::global_out_trim);
+    midi.addEvent (juce::MidiMessage::controllerEvent (1, 74, 127), 256);
+    processor.processBlock (audio, midi);
+    reference.processBlock (dry, empty);
+    check (std::memcmp (audio.getReadPointer (0), dry.getReadPointer (0), 256*sizeof (float)) == 0
+           && audio.getSample (0, 256) != dry.getSample (0, 256), "CC offset");
+    processor.setMapping (zeno::global_oversampling, 74);
+    for (int n = 0; n < 2048; ++n)
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 74, n % 128), n/4);
+   #ifdef _DEBUG
+    allocations = 0;
+    inCallback = true;
+   #endif
+    processor.processBlock (audio, midi);
+   #ifdef _DEBUG
+    inCallback = false;
+    check (allocations == 0, "Mapped MIDI allocations");
+   #endif
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    check (reference.loadState (state.getData(), (int) state.getSize())
+           && reference.parameterValue (zeno::global_oversampling) == 2, "Pending CC save");
+    processor.dispatchMidiNotifications();
+    check (*processor.parameters.getRawParameterValue ("global_out_trim") == 12
+           && *processor.parameters.getRawParameterValue ("global_oversampling") == 2, "CC overflow");
+    processor.setMapping (zeno::global_oversampling, -1);
+    midi.addEvent (juce::MidiMessage::controllerEvent (1, 74, 0), 0);
+    processor.processBlock (audio, midi);
+    check (processor.parameterValue (zeno::global_oversampling) == 2, "CC clear");
+    processor.applyFactoryPreset (0);
+    processor.dispatchMidiNotifications();
+    check (processor.parameterValue (zeno::global_out_trim) == zeno::factoryPreset (0)[zeno::global_out_trim],
+           "Pending CC overwrote preset");
+    for (int i = 0; i < 8; ++i) { ZenocloneAudioProcessorEditor editor (processor); }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -474,6 +534,7 @@ int main (int argc, char** argv)
             profileProcessor (iterations);
             return 0;
         }
+        mappedMidiTests();
         editorTests (argc == 3 && juce::String (argv[1]) == "--ui-snapshots"
                      ? juce::File (juce::String (argv[2])) : juce::File());
         for (const double rate : { 44100., 48000., 88200., 96000., 192000. })

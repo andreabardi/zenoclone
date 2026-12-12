@@ -14,6 +14,11 @@ public:
             lines[c].prepare (rate, 0.65, analog::dlStages, analog::dlPreHz, analog::dlPostHz,
                               2, c == 0 ? 0x24681357u : 0x76543210u);
         filter = {}; feedbackLow = {}; feedbackHigh = {}; lfo = {}; randomLfo = {};
+        gateK = 1.0f - std::exp (-1.0f / (0.015f * (float) rate));
+        timeK = 1.0f - std::exp (-1.0f / (0.045f * (float) rate));
+        lowCoeffs = SVFilter::coefficients (analog::dlFeedbackLowHz, 0.707f, rate);
+        for (auto& f : feedbackHigh) f.prepare (analog::dlFeedbackHighHz, rate);
+        cleared = false;
         previousTime = { p[dl_time_l], p[dl_time_r] };
         time = previousTime;
         tapped = { false, false };
@@ -63,27 +68,20 @@ public:
         const auto trails = p[dl_trails] > 0.5f;
         const auto activeOrTrails = enabled || trails;
 
-        const auto k = 1.0f - std::exp (-1.0f / (0.015f * (float) sampleRate));
-        wetGate += k * ((activeOrTrails ? 1.0f : 0.0f) - wetGate);
-        if (! enabled && ! trails && wetGate < 0.00001f)
-        {
-            for (auto& line : lines) line.reset();
-            feedback = {}; filter = {}; feedbackLow = {}; feedbackHigh = {};
-        }
+        wetGate += gateK * ((activeOrTrails ? 1.0f : 0.0f) - wetGate);
+        if (! activeOrTrails && wetGate < 0.00001f && ! cleared) clearLines();
 
         // Mantieni sempre LFO caldi per riattivazione pulita.
         lfo.advance (logMap (0.1f, 8, p[dl_mod_speed]*0.01f), sampleRate);
         randomLfo.advance (0.7f, sampleRate);
 
         // Bypass cheap: se non enabled e non trails, salta tutto il BBD.
-        if (! activeOrTrails)
-        {
-            const auto kill = (int) std::lround (p[dl_kill_dry]);
-            const auto dryL = (kill == 1 || kill == 2) ? 1.0f : 1.0f; // dl_active=0 → 1
-            const auto dryR = (kill == 2 || kill == 3) ? 1.0f : 1.0f;
-            return { input[0]*dryL, input[1]*dryR };
-        }
+        if (! activeOrTrails) return input;
 
+        // Sleep solo dopo il reset originale delle code. Clock, tempi e RNG avanzano.
+        const bool sleeping = ! enabled && silentSamples > (uint64_t) sampleRate;
+        const auto tone = sleeping ? SVFilter::Coefficients {}
+                                   : SVFilter::coefficients (p[dl_filter], 0.707f, sampleRate);
         std::array<float, 2> wet {};
         for (size_t c = 0; c < 2; ++c)
         {
@@ -117,7 +115,12 @@ public:
                 }
             }
             ms = std::clamp (ms, 20.0f, 600.0f);
-            time[c] += (1.0f - std::exp (-1.0f / (0.045f * (float) sampleRate))) * (ms - time[c]);
+            time[c] += timeK * (ms - time[c]);
+            if (sleeping)
+            {
+                lines[c].advanceSilent();
+                continue;
+            }
             auto repeats = p[side ? dl_repeats_l : dl_repeats_r] * 0.01f * p[side ? dl_trim_rep_l : dl_trim_rep_r];
             repeats += 0.35f * p[dl_tap_hold_fb];
             if (! enabled)
@@ -127,19 +130,19 @@ public:
             }
             const auto in = enabled ? input[c] : 0.0f;
             auto delayed = lines[c].process (in + feedback[c] * repeats, time[c]);
-            delayed = filter[c].low (delayed, p[dl_filter], 0.707f, sampleRate);
-            auto repeated = feedbackLow[c].low (delayed, analog::dlFeedbackLowHz, 0.707f, sampleRate);
-            repeated -= feedbackHigh[c].low (repeated, analog::dlFeedbackHighHz, sampleRate);
+            delayed = filter[c].low (delayed, tone);
+            auto repeated = feedbackLow[c].low (delayed, lowCoeffs);
+            repeated -= feedbackHigh[c].low (repeated);
             feedback[c] = safe (repeated);
             wet[c] = delayed * std::pow (p[side ? dl_level_l : dl_level_r]*0.01f, 2.0f) * wetGate;
         }
-        if (! enabled && std::max (std::abs (feedback[0]), std::abs (feedback[1])) < 1e-9f)
-            ++silentSamples;
-        else silentSamples = 0;
-        if (silentSamples > (uint64_t) sampleRate)
+        if (! sleeping)
         {
-            for (auto& line : lines) line.reset();
-            feedback = {}; filter = {}; feedbackLow = {}; feedbackHigh = {};
+            cleared = false;
+            if (! enabled && std::max (std::abs (feedback[0]), std::abs (feedback[1])) < 1e-9f)
+                ++silentSamples;
+            else silentSamples = 0;
+            if (silentSamples > (uint64_t) sampleRate) clearLines();
         }
         const auto kill = (int) std::lround (p[dl_kill_dry]);
         const auto dryL = (kill == 1 || kill == 2) ? 1 - p[dl_active] : 1;
@@ -155,6 +158,16 @@ public:
         tapCount = 0;
     }
 private:
+    void clearLines() noexcept
+    {
+        for (auto& line : lines) line.reset();
+        feedback = {}; filter = {}; feedbackLow = {};
+        for (auto& f : feedbackHigh) f.state = 0;
+        cleared = true;
+    }
+    bool cleared = false;
+    float gateK = 0, timeK = 0;
+    SVFilter::Coefficients lowCoeffs {};
     double sampleRate = 48000;
     std::array<BBDModel, 2> lines;
     std::array<SVFilter, 2> filter {}, feedbackLow {};
