@@ -16,11 +16,13 @@ public:
         aa = {}; reconstruction = {}; noiseFilter = {}; random = {}; random.seed = seed;
         preState = deInput = deOutput = 0;
         emphasisPole = std::exp (-2.0 * pi * 3000 / rate);
+        activityCoefficient = 1-std::exp (-1.0/(0.020*rate));
+        noiseFilter.prepare (1200, rate);
         activity = 0;
     }
     void reset() noexcept
     {
-        line.reset(); aa = {}; reconstruction = {}; noiseFilter = {};
+        line.reset(); aa = {}; reconstruction = {}; noiseFilter.state = 0;
         compressor.envelope = expander.envelope = 0;
         preState = deInput = deOutput = activity = 0;
     }
@@ -30,16 +32,18 @@ public:
         const auto bandwidth = clock * analog::clockBandwidthRatio;
         preState += (1-emphasisPole)*(input-preState);
         auto x = compressor.compress ((float) (gain*input - (gain-1)*preState));
-        for (auto& f : aa) x = f.low (x, std::min (pre, bandwidth), 0.70710678f, sampleRate);
+        const auto preCoefficients = SVFilter::coefficients (std::min (pre, bandwidth), 0.70710678f, sampleRate);
+        for (auto& f : aa) x = f.low (x, preCoefficients);
         x = std::tanh (analog::bbdDrive*x) / analog::bbdDrive;
         line.push (x);
         auto wet = line.read (ms * 0.001f * (float) sampleRate);
         // Rumore elettronico colorato, non una sinusoide di clock che aliaserebbe in banda.
-        activity += (1-std::exp (-1.0/(0.020*sampleRate))) * (std::abs (x)-activity);
-        wet += noiseFilter.low (random.noise(), 1200, sampleRate)
+        activity += activityCoefficient * (std::abs (x)-activity);
+        wet += noiseFilter.low (random.noise())
             * analog::noiseAmplitude * std::min (1.0f, ms/600) * (float) std::min (1.0, activity*100);
+        const auto postCoefficients = SVFilter::coefficients (std::min (post, bandwidth), 0.70710678f, sampleRate);
         for (auto& f : reconstruction)
-            wet = f.low (wet, std::min (post, bandwidth), 0.70710678f, sampleRate);
+            wet = f.low (wet, postCoefficients);
         const auto expanded = expander.expand (wet);
         const auto b0 = 1 + (gain-1)*emphasisPole;
         const auto result = (expanded-emphasisPole*deInput + gain*emphasisPole*deOutput)/b0;
@@ -48,6 +52,7 @@ public:
     }
 private:
     double sampleRate = 48000, gain = 1, emphasisPole = 0;
+    double activityCoefficient = 0;
     double preState = 0, deInput = 0, deOutput = 0, activity = 0;
     float stages = 1024, pre = 10500, post = 10500;
     BBDLine line;

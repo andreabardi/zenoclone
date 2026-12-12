@@ -75,6 +75,12 @@ public:
     std::function<void()> shortPress, holdStart, holdEnd;
     float lamp = 0;
     juce::Colour lampColour = turquoise;
+    void setLamp (float brightness, juce::Colour colour = turquoise)
+    {
+        if (lamp == brightness && lampColour == colour) return;
+        lamp = brightness; lampColour = colour;
+        repaint (getWidth()/2-9, 2, 18, 18);
+    }
     void paintButton (juce::Graphics& g, bool hover, bool down) override
     {
         const auto cx = getWidth()*0.5f;

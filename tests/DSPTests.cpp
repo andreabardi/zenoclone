@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <chrono>
 #include <vector>
+#include <cstring>
 #ifdef _DEBUG
  #include <crtdbg.h>
  thread_local bool inCallback = false;
@@ -41,6 +42,21 @@ double bbdRms (double rate, float ms, float hz)
 
 void analogTests (double rate)
 {
+    // Sharing coefficients must not share filter state or change scalar arithmetic.
+    zeno::SVFilter scalar, shared;
+    for (int n = 0; n < 2048; ++n)
+    {
+        const auto hz = 100.0f + (float) n*7;
+        const auto q = 0.707f + (float) (n % 11)*0.1f;
+        const auto x = std::sin ((float) n*0.1f);
+        const auto g = std::tan (zeno::pi * std::clamp (hz, 10.0f, (float) rate*0.43f)/(float) rate);
+        const auto k = 1.0f/q, a = 1.0f/(1.0f+g*(g+k));
+        const auto v1 = a*(scalar.s1+g*(x-scalar.s2));
+        const auto v2 = scalar.s2+g*v1;
+        scalar.s1 = zeno::safe (2*v1-scalar.s1); scalar.s2 = zeno::safe (2*v2-scalar.s2);
+        check (shared.low (x, zeno::SVFilter::coefficients (hz, q, rate)) == v2,
+               "SVF shared coefficients changed output");
+    }
     check (std::abs (zeno::analog::clockHz (1024, 5.12f)-100000) < 0.1f, "MN3007 clock massimo");
     check (std::abs (zeno::analog::clockHz (1024, 51.2f)-10000) < 0.01f, "MN3007 clock minimo");
     check (zeno::analog::mn3101ClockHz (200000) == 100000, "MN3101 divisore 2");
@@ -100,6 +116,20 @@ void analogTests (double rate)
 }
 void editorTests (const juce::File& captureDirectory)
 {
+    for (const int width : { 100, 110, 130, 140 })
+    {
+        zenui::FootSwitch foot ("test");
+        foot.setSize (width, 103);
+        const auto before = foot.createComponentSnapshot (foot.getLocalBounds());
+        foot.setLamp (1, zenui::purple);
+        check (foot.lamp == 1 && foot.lampColour == zenui::purple, "Lamp update");
+        const auto after = foot.createComponentSnapshot (foot.getLocalBounds());
+        const juce::Rectangle<int> dirty (width/2-9, 2, 18, 18);
+        for (int y = 0; y < 103; ++y)
+            for (int x = 0; x < width; ++x)
+                check (before.getPixelAt (x, y) == after.getPixelAt (x, y) || dirty.contains (x, y),
+                       "Lamp draws outside repaint region");
+    }
     ZenocloneAudioProcessor processor;
     ZenocloneAudioProcessorEditor editor (processor);
     auto visit = [] (juce::Component& root, auto&& fn, auto&& self) -> void {
@@ -292,6 +322,131 @@ void profileProcessor (int iterations)
     std::cout << "PROFILING done; target specifica <5% single-core\n";
 }
 
+// Deterministic non-silent input, automation and tails; file I/O stays outside
+// the timed callback. Render before/after a DSP change for a bit-exact comparison.
+void cpuReference (const juce::File& file, bool compare)
+{
+    juce::MemoryOutputStream rendered;
+    for (const double rate : { 44100., 48000., 88200., 96000., 192000. })
+        for (const int blockSize : { 64, 512 })
+            for (int scenario = 0; scenario < 6; ++scenario)
+            {
+                ZenocloneAudioProcessor processor;
+                auto set = [&] (zeno::Param id, float v) {
+                    processor.parameters.getRawParameterValue (zeno::specs[id].id)->store (v);
+                };
+                set (zeno::global_oversampling, scenario == 2 || scenario == 4 ? 2.0f : 1.0f);
+                set (zeno::td_active, scenario != 0 ? 1.0f : 0.0f);
+                set (zeno::wf_active, scenario >= 3 ? 1.0f : 0.0f);
+                set (zeno::dl_active, scenario >= 3 ? 1.0f : 0.0f);
+                if (scenario == 4)
+                {
+                    set (zeno::td_gain, 100); set (zeno::td_high_gain, 1);
+                    set (zeno::td_fmod_active, 1);
+                    set (zeno::dl_repeats_l, 115); set (zeno::dl_repeats_r, 115);
+                }
+                processor.prepareToPlay (rate, blockSize);
+                rendered.writeInt (processor.getLatencySamples());
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                juce::MidiBuffer midi;
+                const int blocks = (int) std::ceil (rate * 0.8 / blockSize);
+                std::vector<double> times;
+                times.reserve ((size_t) blocks);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    midi.clear();
+                    if (scenario == 5 && b % 13 == 0)
+                    {
+                        const float t = (float) (b % 101) / 100;
+                        set (zeno::td_gain, t*100); set (zeno::td_filter, (1-t)*100);
+                        set (zeno::td_high_gain, (float) (b % 2));
+                        set (zeno::td_fmod_active, 1); set (zeno::td_voicing, (float) (b % 2));
+                        set (zeno::global_oversampling, (float) (b % 3));
+                        set (zeno::wf_wave, (float) (b % 3));
+                        set (zeno::dl_mod_type, (float) (b % 3));
+                        set (zeno::dl_time_l, 20 + 580*t);
+                        set (zeno::dl_trails, (float) (b % 2));
+                        midi.addEvent (juce::MidiMessage::controllerEvent (1, 11, b % 128), 0);
+                    }
+                    if (scenario == 5 && b == blocks*3/4)
+                        set (zeno::dl_active, 0);
+                    for (int c = 0; c < 2; ++c)
+                        for (int n = 0; n < blockSize; ++n)
+                        {
+                            const auto sample = b*blockSize+n;
+                            const auto t = sample/rate;
+                            buffer.setSample (c, n, t < 0.4
+                                ? 0.18f * (float) std::sin (t*(c == 0 ? 1382.3 : 2173.1))
+                                  + (sample % 997 == 0 ? 0.3f : 0.0f) : 0.0f);
+                        }
+                    const auto start = std::chrono::steady_clock::now();
+                    if (scenario == 5 && b > blocks/2 && b < blocks*3/4)
+                        processor.processBlockBypassed (buffer, midi);
+                    else
+                        processor.processBlock (buffer, midi);
+                    const auto end = std::chrono::steady_clock::now();
+                    if (b >= 8)
+                        times.push_back (std::chrono::duration<double, std::nano> (end-start).count()/blockSize);
+                    for (int c = 0; c < 2; ++c)
+                        rendered.write (buffer.getReadPointer (c), (size_t) blockSize*sizeof (float));
+                }
+                std::sort (times.begin(), times.end());
+                std::cout << (int) rate << '/' << blockSize << " scenario " << scenario
+                          << ": median " << times[times.size()/2]
+                          << ", p99 " << times[(times.size()-1)*99/100] << " ns/sample\n";
+            }
+    if (compare)
+    {
+        juce::MemoryBlock reference;
+        check (file.loadFileAsData (reference), "Cannot read audio reference");
+        check (reference.getSize() == rendered.getDataSize(), "Audio reference size changed");
+        check (std::memcmp (reference.getData(), rendered.getData(), reference.getSize()) == 0,
+               "Audio/latency reference differs (not bit-exact)");
+        std::cout << "Audio and latency BIT-EXACT PASS (" << reference.getSize() << " bytes)\n";
+    }
+    else
+        check (file.replaceWithData (rendered.getData(), rendered.getDataSize()), "Cannot save audio reference");
+}
+
+void profileEditor()
+{
+    ZenocloneAudioProcessor processor;
+    ZenocloneAudioProcessorEditor editor (processor);
+    for (const int width : { 900, 1200, 1500, 1800 })
+        for (const bool rear : { false, true })
+        {
+            editor.setSize (width, width*3/5);
+            editor.setRearVisible (rear);
+            juce::Image image (juce::Image::ARGB, width, editor.getHeight(), true);
+            for (const bool full : { true, false })
+            {
+                std::vector<double> times;
+                for (int n = 0; n < 31; ++n)
+                {
+                    juce::Graphics g (image);
+                    if (!full)
+                    {
+                        const auto scale = (float) width/1200;
+                        juce::RectangleList<int> dirty;
+                        const auto transform = juce::AffineTransform::scale (scale);
+                        dirty.add (juce::Rectangle<float> (618, 26, 146, 12).transformedBy (transform).getSmallestIntegerContainer());
+                        for (const int cx : { 120, 357, 609, 872, 1088 })
+                            dirty.add (juce::Rectangle<float> ((float) cx-9, 596, 18, 18).transformedBy (transform).getSmallestIntegerContainer());
+                        g.reduceClipRegion (dirty);
+                    }
+                    const auto start = std::chrono::steady_clock::now();
+                    editor.paintEntireComponent (g, true);
+                    const auto end = std::chrono::steady_clock::now();
+                    if (n > 0) times.push_back (std::chrono::duration<double, std::micro> (end-start).count());
+                }
+                std::sort (times.begin(), times.end());
+                std::cout << "UI software paint " << width << (rear ? " rear " : " front ")
+                          << (full ? "full" : "meters+LEDs") << ": median "
+                          << times[times.size()/2] << " us\n";
+            }
+        }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -300,6 +455,18 @@ int main (int argc, char** argv)
 #endif
     try
     {
+        if (argc == 2 && juce::String (argv[1]) == "--profile-ui")
+        {
+            profileEditor();
+            return 0;
+        }
+        if (argc == 3 && (juce::String (argv[1]) == "--render-reference"
+                         || juce::String (argv[1]) == "--compare-reference"))
+        {
+            cpuReference (juce::File (juce::String (argv[2])),
+                          juce::String (argv[1]) == "--compare-reference");
+            return 0;
+        }
         if (argc >= 2 && juce::String (argv[1]) == "--profile")
         {
             int iterations = 200;

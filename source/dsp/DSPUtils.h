@@ -79,14 +79,24 @@ struct OnePole
 struct SVFilter
 {
     float s1 = 0, s2 = 0;
-    float low (float x, float hz, float q, double rate) noexcept
+    struct Coefficients { float g, a; };
+    static Coefficients coefficients (float hz, float q, double rate) noexcept
     {
         const auto g = std::tan (pi * std::clamp (hz, 10.0f, (float) rate * 0.43f) / (float) rate);
         const auto k = 1.0f / q, a = 1.0f / (1.0f + g * (g + k));
+        return { g, a };
+    }
+    float low (float x, Coefficients coefficients) noexcept
+    {
+        const auto g = coefficients.g, a = coefficients.a;
         const auto v1 = a * (s1 + g * (x - s2));
         const auto v2 = s2 + g * v1;
         s1 = safe (2*v1 - s1); s2 = safe (2*v2 - s2);
         return v2;
+    }
+    float low (float x, float hz, float q, double rate) noexcept
+    {
+        return low (x, coefficients (hz, q, rate));
     }
 };
 

@@ -48,6 +48,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String fileError;
     bool rearOpen = false;
+    std::array<float, 2> previousPeaks { -1, -1 };
+    int previousLearnParam = -3;
     // Helper per gestire click su controlli in learn mode (accede a membri private)
     struct LearnClickHandler : public juce::MouseListener
     {

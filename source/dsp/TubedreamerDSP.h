@@ -54,11 +54,11 @@ public:
             float* channels[] { &left, &right };
             juce::dsp::AudioBlock<float> block (channels, 2, 1);
             auto up = oversampling[selected]->processSamplesUp (block);
+            const auto coefficients = DiodeFeedback::coefficients (gain, sampleRate * (double) up.getNumSamples());
             for (size_t c = 0; c < 2; ++c)
                 for (size_t n = 0; n < up.getNumSamples(); ++n)
                 {
-                    const auto rate = sampleRate * (double) up.getNumSamples();
-                    const auto x = clipping[selected][c].process (up.getSample ((int) c, (int) n), gain, rate);
+                    const auto x = clipping[selected][c].process (up.getSample ((int) c, (int) n), coefficients);
                     up.setSample ((int) c, (int) n,
                         post[selected][c].low ((float) x));
                 }
@@ -81,16 +81,18 @@ public:
         const auto mod = std::clamp (logMap (250, 2200, f)
             * std::pow (2.0f, 3*p[td_fmod_depth]*0.01f*lfo.value (0)), 120.0f, 14000.0f);
         const auto cutoff = logMap (800, 12000, f);
+        const auto toneCoefficients = SVFilter::coefficients (lerp (cutoff, mod, p[td_fmod_active]),
+            lerp (0.707f, lerp (0.707f, 6, p[td_fmod_res]*0.01f), p[td_fmod_active]), sampleRate);
+        const auto level = std::pow (2*p[td_level]*0.01f, 2.0f);
         std::array<float, 2> result {};
         for (size_t c = 0; c < 2; ++c)
         {
             align[3][c][position] = input[c];
             const auto dry = align[3][c][(position + ringSize - (size_t) latency) % ringSize];
-            const auto filtered = tone[c].low (wet[c], lerp (cutoff, mod, p[td_fmod_active]),
-                lerp (0.707f, lerp (0.707f, 6, p[td_fmod_res]*0.01f), p[td_fmod_active]), sampleRate);
+            const auto filtered = tone[c].low (wet[c], toneCoefficients);
             const auto trim = db (high * p[c == 0 ? td_trim_hg_l : td_trim_hg_r]);
             const auto mixed = lerp (dry, filtered*trim, p[td_mix]*0.01f)
-                             * std::pow (2*p[td_level]*0.01f, 2.0f);
+                             * level;
             result[c] = lerp (dry, mixed, p[td_active]);
         }
         position = (position + 1) % ringSize;

@@ -16,16 +16,25 @@ struct DiodeFeedback
         slewPerSample = analog::slewVoltsPerSecond / rate;
     }
 
-    // d/Rf + C*dd/dt + Is*(exp(d/nVT)-exp(-d/2nVT)) = Vin/Rg.
-    // Topologia non invertente di riferimento, non schema verificato TubeDreamer.
-    double process (double input, double gain, double rate) noexcept
+    struct Coefficients { double conductance, capacitanceRate, pole; };
+    static Coefficients coefficients (double gain, double rate) noexcept
     {
         using namespace analog;
-        const auto vin = input * voltsPerFullScale;
         gain /= 1.0 + gain / openLoopGain;
         const auto resistance = std::max (1.0, (gain - 1.0) * groundResistance);
         const auto conductance = 1.0 / resistance + feedbackCapacitance * rate;
-        const auto source = vin / groundResistance + feedbackCapacitance * rate * voltage;
+        const auto pole = 1 - std::exp (-2 * 3.141592653589793 * gbwHz / (gain * rate));
+        return { conductance, feedbackCapacitance * rate, pole };
+    }
+
+    // d/Rf + C*dd/dt + Is*(exp(d/nVT)-exp(-d/2nVT)) = Vin/Rg.
+    // Topologia non invertente di riferimento, non schema verificato TubeDreamer.
+    double process (double input, const Coefficients& coefficients) noexcept
+    {
+        using namespace analog;
+        const auto vin = input * voltsPerFullScale;
+        const auto conductance = coefficients.conductance;
+        const auto source = vin / groundResistance + coefficients.capacitanceRate * voltage;
         const auto bound = source >= 0 ? diodeNvt*std::log1p (source/diodeIs)
                                        : -2*diodeNvt*std::log1p (-source/diodeIs);
         double lo = std::min (0.0, bound), hi = std::max (0.0, bound);
@@ -43,10 +52,13 @@ struct DiodeFeedback
         }
         voltage = d;
         const auto desired = std::clamp (vin + d, -4.5, 4.5);
-        const auto pole = 1 - std::exp (-2 * 3.141592653589793 * gbwHz / (gain * rate));
-        output += std::clamp (pole*(desired-output), -slewPerSample, slewPerSample);
+        output += std::clamp (coefficients.pole*(desired-output), -slewPerSample, slewPerSample);
         dc += dcCoeff * (output - dc);
         return (output - dc) / voltsPerFullScale;
+    }
+    double process (double input, double gain, double rate) noexcept
+    {
+        return process (input, coefficients (gain, rate));
     }
 };
 }

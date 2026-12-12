@@ -44,7 +44,8 @@ public:
         constexpr float pads[] { 1, 0.31622777f, 0.12589254f };
         pad += coefficient * (lerp (1, pads[(int) target[global_in_pad]], any) - pad);
         auto out = dl.process (wf.process (td.process ({ routed[0]*pad, routed[1]*pad }, current), current), current);
-        for (auto& x : out) x = limit (safe (x * db (current[global_out_trim])));
+        const auto outputTrim = db (current[global_out_trim]);
+        for (auto& x : out) x = limit (safe (x * outputTrim));
         return out;
     }
     int latency() const noexcept { return td.getLatency(); }

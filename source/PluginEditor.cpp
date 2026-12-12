@@ -384,15 +384,15 @@ void ZenocloneAudioProcessorEditor::timerCallback()
             processorRef.midiExpression[c].compare_exchange_strong (v, -1.0f);
         }
     }
-    tap.lamp = processorRef.tapPhase.load() < 0.16f ? 1.0f : 0.12f;
-    delay.lamp = value (dl_active);
+    tap.setLamp (processorRef.tapPhase.load() < 0.16f ? 1.0f : 0.12f);
+    delay.setLamp (value (dl_active));
     delay.setToggleState (value (dl_active) > 0.5f, juce::dontSendNotification);
     waterfall.setToggleState (value (wf_active) > 0.5f, juce::dontSendNotification);
     drive.setToggleState (value (td_active) > 0.5f, juce::dontSendNotification);
-    waterfall.lamp = value (wf_active) * (0.65f+0.35f*std::sin (processorRef.wfPhase.load()*juce::MathConstants<float>::twoPi));
-    drive.lamp = value (td_active);
-    gain.lamp = std::max (value (td_high_gain), value (td_fmod_active));
-    gain.lampColour = value (td_fmod_active) > 0.5f ? purple.brighter (0.6f) : turquoise;
+    waterfall.setLamp (value (wf_active) * (0.65f+0.35f*std::sin (processorRef.wfPhase.load()*juce::MathConstants<float>::twoPi)));
+    drive.setLamp (value (td_active));
+    gain.setLamp (std::max (value (td_high_gain), value (td_fmod_active)),
+                  value (td_fmod_active) > 0.5f ? purple.brighter (0.6f) : turquoise);
     gain.setButtonText (value (td_fmod_active) > 0.5f ? (value (td_high_gain) > 0.5f ? "HG + F" : "F ON")
                                                    : (value (td_high_gain) > 0.5f ? "HG ON" : "HG / F"));
     const auto wfCC = processorRef.expressionCC[0].load(), dlCC = processorRef.expressionCC[1].load();
@@ -403,24 +403,25 @@ void ZenocloneAudioProcessorEditor::timerCallback()
 
     // --- MIDI Learn Globale UI ---
     const auto learnParam = processorRef.learnTargetParam.load();
-    if (learnParam == -2)
+    if (learnParam != previousLearnParam)
     {
-        // In attesa di selezione parametro: lampeggia il bottone
-        learnGlobal.setButtonText ("LEARN...");
-        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.3f));
-    }
-    else if (learnParam >= 0)
-    {
-        // Parametro selezionato, in attesa CC
-        const auto& spec = zeno::specs[(size_t) learnParam];
-        learnGlobal.setButtonText ("CC? " + juce::String (spec.name).substring (0, 12));
-        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.5f));
-    }
-    else
-    {
-        // Inattivo
-        learnGlobal.setButtonText ("LEARN");
-        learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+        previousLearnParam = learnParam;
+        if (learnParam == -2)
+        {
+            learnGlobal.setButtonText ("LEARN...");
+            learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.3f));
+        }
+        else if (learnParam >= 0)
+        {
+            const auto& spec = zeno::specs[(size_t) learnParam];
+            learnGlobal.setButtonText ("CC? " + juce::String (spec.name).substring (0, 12));
+            learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha (0.5f));
+        }
+        else
+        {
+            learnGlobal.setButtonText ("LEARN");
+            learnGlobal.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+        }
     }
 
     const auto expActive = value (exp_wf_enable) > 0.5f;
@@ -433,7 +434,13 @@ void ZenocloneAudioProcessorEditor::timerCallback()
         ? "Stato non valido: nessun parametro modificato. Caricare un file Zenoclone v2."
         : "TAP: 3 pressioni / hold feedback     |     HG/F: clic High Gain / hold Filter Mod";
     if (status.getText() != message) status.setText (message, juce::dontSendNotification);
-    repaint();
+    const std::array<float, 2> peaks { processorRef.inputPeak.load(), processorRef.outputPeak.load() };
+    if (peaks != previousPeaks)
+    {
+        previousPeaks = peaks;
+        // Meters are painted by the editor; their bounds live in the scaled canvas.
+        repaint (getLocalArea (&canvas, juce::Rectangle<int> (618, 26, 146, 12)));
+    }
 }
 
 void ZenocloneAudioProcessorEditor::chooseStateFile (bool save)
