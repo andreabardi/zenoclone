@@ -1,6 +1,7 @@
 # Verifica UI nativa
 
-Data: 11 dicembre 2026. Riferimento: `references/zenotron-outboard.jpg`.
+Data: 11 dicembre 2026. Riferimento: foto dell'outboard fornita dall'utente (non
+redistribuita nel repository).
 Build nella cartella Release esistente; nessuna installazione di sistema.
 
 ## Evidenze renderizzate

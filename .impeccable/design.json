@@ -11,7 +11,7 @@
     { "name": "Meter IN/OUT", "kind": "custom", "description": "Indicatori turchesi, peak-warning da picco 1; refresh editor 30 Hz." }
   ],
   "narrative": {
-    "overview": "L'autorità visiva confermata è la fotografia references/zenotron-outboard.jpg. Questo documento registra l'implementazione, non propone un redesign né una metafora aggiuntiva: campi viola e turchesi su base blu notte, manopole crema smerlate, footswitch metallici e fianchetti in legno.",
+    "overview": "L'autorità visiva confermata è la foto dell'outboard fornita dall'utente (non redistribuita nel repository). Questo documento registra l'implementazione, non propone un redesign né una metafora aggiuntiva: campi viola e turchesi su base blu notte, manopole crema smerlate, footswitch metallici e fianchetti in legno.",
     "keyCharacteristics": [
       "Pannelli colorati e controlli fisicamente riconoscibili.",
       "Gerarchia compatta con etichette, valori numerici e LED.",
@@ -71,8 +71,7 @@
       "PRODUCT.md",
       ".impeccable/surfaces/plugin-editor.md",
       ".impeccable/review/front-1200.png",
-      ".impeccable/review/rear-1200.png",
-      "references/zenotron-outboard.jpg"
+      ".impeccable/review/rear-1200.png"
     ]
   }
 }

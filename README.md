@@ -1,46 +1,47 @@
 # Zenoclone
 
-Zenoclone è un plugin audio VST3 per Windows di ABSoft, sviluppato in C++20 con JUCE. Il progetto si ispira al multieffetto analogico JAM Pedals Zenotron.
+Zenoclone is a Windows VST3 audio plugin by ABSoft, written in C++20 with JUCE. The
+project is inspired by the JAM Pedals Zenotron analog multi-effect unit. Zenoclone is
+independent software: see [NOTICE.md](NOTICE.md).
 
-## Stato
+## Status
 
-Prototipo DSP compilato in Debug e Release per Windows x64: catena
-TubeDreamer → Waterfall → Delay Llama, 56 parametri APVTS v2, stato,
-tap/sync, espressione MIDI e 32 proposte di preset factory.
-Editor nativo ispirato alla foto dell'outboard: pannelli DL/WF/TD, manopole crema,
-fianchetti legno, cinque footswitch, selettore factory, Load/Save e Rear & Trimmers.
-Scala selezionabile 75/100/125/150%; dimensione base 1200×720.
-I modelli non sono calibrati contro l'hardware: limiti e ipotesi sono descritti
-in [docs/DSP_MODELS.md](docs/DSP_MODELS.md).
+DSP prototype built in Debug and Release for Windows x64: TubeDreamer → Waterfall →
+Delay Llama chain, 56 APVTS v2 parameters, state management, tap/sync, MIDI expression
+and 32 factory preset proposals. Native editor inspired by outboard hardware: DL/WF/TD
+panels, cream knobs, wooden side cheeks, five footswitches, factory selector, Load/Save
+and Rear & Trimmers. Selectable scaling 75/100/125/150%; base size 1200×720.
+The models are not calibrated against the hardware: limits and assumptions are
+described in [docs/DSP_MODELS.md](docs/DSP_MODELS.md).
 
-## Documenti di riferimento
+## Reference documents
 
-- [Specifica di progetto](references/Zenotron_specifica_unificata_v2_1.md)
-- [Manuale hardware](references/online_manual_final.pdf)
-- [Riferimenti chip preliminari](references/JAM_ZENOTRON_Chip_DSP.md)
-- [Modelli DSP, fonti e differenze deliberate](docs/DSP_MODELS.md)
-- [Immagine di riferimento per l’interfaccia](references/zenotron-outboard.jpg)
-- [Contesto prodotto](PRODUCT.md) e [sistema visivo](DESIGN.md)
+- [Project specification](references/Zenotron_specifica_unificata_v2_1.md)
+- [Preliminary chip references](references/JAM_ZENOTRON_Chip_DSP.md)
+- [DSP models, sources and deliberate differences](docs/DSP_MODELS.md)
+- [Product context](PRODUCT.md) and [visual system](DESIGN.md)
 
-## Obiettivo di build
+Reference material that ABSoft does not have permission to redistribute is not part of
+this repository.
 
-Visual Studio 2026 Community, CMake e JUCE. L’unico formato previsto è VST3 per Windows.
+## Build target
 
-## Compilazione e test
+Visual Studio 2026 Community, CMake and JUCE. The only target format is VST3 for Windows.
 
-Toolchain verificata: Visual Studio 2026 Community, MSVC 19.52.37029,
-CMake 4.3.1-msvc1 e Ninja 1.13.2.
-Da PowerShell 7, nella radice del repository:
+## Compilation and testing
+
+Verified toolchain: Visual Studio 2026 Community, MSVC 19.52.37029, CMake 4.3.1-msvc1
+and Ninja 1.13.2. From PowerShell 7, in the repository root:
 
 ```powershell
 pwsh -NoLogo -NoProfile -NonInteractive -File scripts/build.ps1 -Configuration Debug -Test
 pwsh -NoLogo -NoProfile -NonInteractive -File scripts/build.ps1 -Configuration Release -Test
 ```
 
-Lo script trova Visual Studio Community tramite `vswhere` e importa l'ambiente
-MSVC da `vcvars64.bat`. Nell'ambiente verificato il percorso è
+The script locates Visual Studio Community with `vswhere` and imports the MSVC
+environment from `vcvars64.bat`. In the verified environment the path is
 `C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat`,
-con standard C++20. I comandi CMake eseguiti per Debug sono:
+with the C++20 standard. The CMake commands run for Debug are:
 
 ```bat
 cmake -S . -B build/Debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
@@ -48,78 +49,81 @@ cmake --build build/Debug --parallel 4
 ctest --test-dir build/Debug --output-on-failure
 ```
 
-Bundle prodotto:
+Produced bundle:
 
 ```text
 build\Debug\Zenoclone_artefacts\Debug\VST3\Zenoclone.vst3
 build\Release\Zenoclone_artefacts\Release\VST3\Zenoclone.vst3
 ```
 
-La cartella `.vst3` è il bundle completo: non copiare soltanto la DLL interna.
-La build non installa il plugin nelle cartelle di sistema.
-Eventuali vecchi bundle `ABSoft Zenoclone.vst3` nella directory `build/`
-appartengono allo scaffolding precedente e non sono i prodotti aggiornati.
+The `.vst3` folder is the complete bundle: do not copy only the inner DLL.
+The build does not install the plugin into system folders.
+Any old `ABSoft Zenoclone.vst3` bundle in the `build/` directory belongs to earlier
+scaffolding and is not an up-to-date product.
 
-Ultima verifica: configurazione, build e CTest Debug/Release terminati con codice 0;
-nome `Zenoclone`, produttore `ABSoft`, versione `0.0.2`.
-Il bundle contiene la DLL x64 e `Contents\Resources\moduleinfo.json`.
-Il linking incrementale è disabilitato sul solo target VST3 Debug per evitare
-un file `.ilk` nel bundle.
-Test interni a 44,1/48/88,2/96/192 kHz: DSP, routing, tap, Trails, stato,
-MIDI e blocchi variabili. In Debug il controllo CRT non ha rilevato allocazioni
-nei callback coperti dai test. Non è una prova universale di sicurezza real-time.
+Latest verification: configuration, build and CTest Debug/Release finished with exit
+code 0; name `Zenoclone`, manufacturer `ABSoft`, version `0.0.2`.
+The bundle contains the x64 DLL and `Contents\Resources\moduleinfo.json`.
+Incremental linking is disabled on the VST3 target only for Debug to avoid an `.ilk`
+file inside the bundle.
+Internal tests at 44.1/48/88.2/96/192 kHz: DSP, routing, tap, Trails, state, MIDI and
+variable block sizes. In Debug the CRT check detected no allocations in the callbacks
+covered by the tests. This is not a universal proof of real-time safety.
 
-pluginval **1.0.4**, strictness **10**: **SUCCESS** su Debug e Release con la
-nuova UI, anche aperta durante processing e automazione. Per ripetere:
+pluginval **1.0.4**, strictness **10**: **SUCCESS** in Debug and Release with the new
+UI, including when it is open during processing and automation. To repeat:
 
 ```powershell
-pwsh -NoLogo -NoProfile -NonInteractive -File scripts/validate.ps1 -Configuration Debug -Pluginval 'C:\percorso\pluginval.exe'
+pwsh -NoLogo -NoProfile -NonInteractive -File scripts/validate.ps1 -Configuration Debug -Pluginval 'C:\path\pluginval.exe'
 ```
 
-Il percorso a pluginval va fornito; lo script non lo scarica.
-Log in `build/Debug/pluginval/stdout.txt` e `stderr.txt` (analoghi in Release).
-Il validatore Steinberg separato è stato saltato perché non configurato.
-L'utente ha confermato caricamento e passthrough anche del prototipo DSP,
-prima della nuova UI; non è una verifica sonora dei singoli effetti.
-Restano da verificare utilizzo manuale della nuova UI nella DAW, ascolto A/B hardware,
-prestazioni CPU in DAW, aliasing e percorso audio float64 (non implementato).
+The path to pluginval must be provided; the script does not download it.
+Logs are in `build/Debug/pluginval/stdout.txt` and `stderr.txt` (the same in Release).
+The separate Steinberg validator was skipped because it is not configured.
+The user confirmed loading and passthrough of the DSP prototype as well, before the new
+UI; this is not an A/B sonic verification of the individual effects.
+Still to be verified: manual use of the new UI in a DAW, A/B listening against the
+hardware, CPU performance in a DAW, aliasing and the float64 audio path (not implemented).
 
-## Utilizzo della UI
+## Using the UI
 
-I tre effetti partono in bypass: premere DL, WF e TD per attivarli, oppure
-scegliere un preset factory. Gli stati ON/OFF sono visibili sopra i footswitch.
-Le manopole accettano trascinamento, testo numerico e doppio clic per il default.
+The three effects start in bypass: press DL, WF and TD to enable them, or choose a
+factory preset. ON/OFF states are visible above the footswitches.
+Knobs accept dragging, numeric text and double click to reset to the default.
 
-TAP: tre pressioni impostano il tempo; tenere premuto aumenta il feedback fino
-al rilascio. HG/F: clic breve commuta High Gain; pressione di almeno 500 ms
-commuta Filter Mod. Rear & Trimmers espone routing, espressione, MIDI Learn,
-oversampling e calibrazioni. Con espressione attiva i controlli assegnati sono
-disabilitati come sull'hardware. Load/Save legge/scrive lo stato `.zenoclone`.
-Disegni vettoriali originali: nessun logo JAM o ritaglio della foto distribuito.
+TAP: three presses set the time; holding increases feedback until release. HG/F: a short
+click toggles High Gain; a press of at least 500 ms toggles Filter Mod. Rear & Trimmers
+exposes routing, expression, MIDI Learn, oversampling and calibrations. With expression
+active, the assigned controls are disabled as on the hardware. Load/Save reads and writes
+the `.zenoclone` state file.
+Original vector artwork only: no JAM logo and no cropped photograph are distributed.
 
-I test UI verificano 52 attachment, azioni footswitch e selezione delle scale;
-non sostituiscono un test manuale di mouse, tastiera, dialoghi file o screen reader.
-Le catture native front/rear a 900/1200/1800 px, più stato attivo/espressione ed
-errore, si rigenerano dopo la build:
+UI tests verify 52 attachments, footswitch actions and scale selection; they do not
+replace manual testing of mouse, keyboard, file dialogs or a screen reader. The native
+front/rear captures at 900/1200/1800 px, plus active/expression state and error, are
+regenerated after the build:
 
 ```powershell
 & '.\build\Release\ZenocloneTests_artefacts\Release\ZenocloneTests.exe' --ui-snapshots "$PWD\.impeccable\review"
 ```
 
-La Release aggiorna sempre il bundle già indicato sopra. Se la DAW usa una copia
-installata in `C:\Program Files\Common Files\VST3`, chiuderla e sostituire l'intero
-bundle installato con quello nuovo, quindi ricaricare/rescansionare il plugin.
+Release always updates the bundle listed above. If the DAW uses a copy installed in
+`C:\Program Files\Common Files\VST3`, close it and replace the whole installed bundle
+with the new one, then reload/rescan the plugin.
 
-## Dipendenza JUCE
+## License and third-party notices
 
-JUCE **9.0.7** è inclusa in `third_party/JUCE`; CMake controlla la versione.
-Archivio originale:
+Zenoclone is licensed under the GNU Affero General Public License v3.0 (see
+[LICENSE](LICENSE)); the source code of the plugin is in this repository.
+
+JUCE **9.0.7** is included in `third_party/JUCE`; CMake checks the version.
+Original archive:
 <https://github.com/juce-framework/JUCE/releases/download/9.0.7/juce-9.0.7-windows.zip>
 
-SHA-256 verificato:
+Verified SHA-256:
 `b3c26d6d036608d91e8bfd369ee462c88ff20896baef1350fec3d98ec36c8c1d`.
 
-JUCE è disponibile sotto AGPLv3 o licenza commerciale. Per distribuire un plugin
-proprietario può essere necessaria una licenza commerciale JUCE; vedere
-`third_party/JUCE/LICENSE.md`. Il progetto non stabilisce la licenza del
-prodotto ABSoft.
+JUCE is available under AGPLv3 or a commercial JUCE licence. Zenoclone is distributed
+under AGPLv3, which is compatible with using JUCE under AGPLv3; see
+`third_party/JUCE/LICENSE.md`. Trademark and product-name usage is covered by
+[NOTICE.md](NOTICE.md).

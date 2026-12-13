@@ -70,7 +70,8 @@ components:
 
 ## Overview
 
-L'autorità visiva confermata è la fotografia `references/zenotron-outboard.jpg`.
+L'autorità visiva confermata è la foto dell'outboard indicata dall'utente
+(file non redistribuito nel repository).
 Questo documento registra l'implementazione, non propone un redesign né una
 metafora aggiuntiva: campi viola e turchesi su base blu notte, manopole crema
 smerlate, footswitch metallici e fianchetti in legno.

@@ -281,7 +281,7 @@ Tutti i parametri esposti alla DAW devono avere ID univoci, smoothing anti-zippe
 
 ## 5. Design dell'Interfaccia Utente (GUI) — Fedeltà all'Hardware
 
-### 5.1 Estetica e Palette Cromatica (da `zenotron-outboard.jpg`)
+### 5.1 Estetica e Palette Cromatica (dalla foto dell'outboard fornita)
 * **Dimensioni Finestra:** `1200 x 720 px` (ridimensionabile 75%–150% con aspect ratio fisso), comprensiva di barra Utility superiore (`60 px`).
 * **Fianchetti Laterali:** Legno chiaro naturale (stile acero/betulla) sui bordi sinistro e destro.
 * **Chassis e Grafica:** Sfondo blu notte (`#121A2C`) con illustrazione spaziale retro-futuristica: astronauta/robot bianco-viola-turchese con fiamme del jetpack sovrapposto tra la zona Waterfall e Tubedreamer, pianeta con anelli in basso a sinistra, stelle stilizzate e logo `JAM` in alto a destra.

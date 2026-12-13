@@ -18,10 +18,11 @@ Modelli analogici preliminari, non fedeltà sonora certificata.
 La build Release deve mantenere il percorso attuale per facilitare il reload.
 
 ## Brand Commitments
-Nome Zenoclone, produttore ABSoft. L'utente richiede la foto
-`references/zenotron-outboard.jpg` come riferimento UI e la skill Impeccable.
+Nome Zenoclone, produttore ABSoft. L'utente ha indicato una foto dell'outboard
+come riferimento UI (non redistribuita nel repository) e richiede la skill Impeccable.
 Il precedente rinvio della UI è superato dalla richiesta esplicita di generarla.
 
 ## Evidence on Hand
-Specifica unificata, foto hardware, manuale PDF, documento chip e
-`docs/DSP_MODELS.md`. Nessun confronto sonoro A/B con hardware disponibile.
+Specifica unificata, documento chip e `docs/DSP_MODELS.md`. La foto hardware e il
+manuale PDF della terza parte non sono redistribuiti in questo repository.
+Nessun confronto sonoro A/B con hardware disponibile.

@@ -7,7 +7,7 @@ calibrata contro uno Zenotron. Non abbiamo schemi, BOM verificata, acquisizioni 
 risposta, THD o registrazioni A/B dell'hardware. La UI nativa usa la foto come
 riferimento visivo; non certifica la corrispondenza sonora con l'hardware.
 
-Fonti lette: specifica unificata v2, manuale `online_manual_final.pdf`, documento
+Fonti lette: specifica unificata v2, documento
 `JAM_ZENOTRON_Chip_DSP.md` e i riferimenti web seguenti.
 
 * [Xvive MN3007, pagina ufficiale](https://xvive.com/audio/product/mn3007/) e
@@ -36,7 +36,7 @@ Non si presume che alimentazione e bias MN3207 siano intercambiabili con MN3007:
 i dati MN3007 sono caratterizzati a VDD −15 V/VGG −14 V; MN3101 deve condividere
 un'alimentazione compatibile e rispettare i limiti di carico/dissipazione.
 Il plugin non certifica un circuito elettrico né ricava le tensioni interne
-dall'alimentatore 12 V dichiarato nel manuale Zenotron.
+dall'alimentatore 12 V dichiarato nei materiali pubblici del Zenotron.
 
 Calibrazione in `source/dsp/AnalogCalibration.h`: centro 12 ms, escursione massima
 ±3 ms in Chorus e ±6,8 ms in Vibrato. Sostituisce la precedente ipotesi 4–6 ms:
@@ -100,7 +100,7 @@ dalla scelta fatta per Waterfall.
 Il feedback sopra unità è limitato dalla saturazione; in bypass Trails
 chiude l'ingresso e limita il feedback sotto unità. Il rumore viene modulato
 dall'attività per non creare oscillazioni dal silenzio digitale.
-I tre pattern PS restano proposte, perché il manuale non fornisce intervalli.
+I tre pattern PS restano proposte, perché i materiali pubblici non forniscono intervalli.
 Pitch Bend EXP: heel neutro, toe riduce il tempo di un semitono; curva/direzione
 ancora da confrontare con l'hardware.
 
