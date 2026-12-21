@@ -320,7 +320,7 @@ void ZenocloneAudioProcessorEditor::drawPanel (juce::Graphics& g)
         g.setColour (juce::Colour (0xff7d542d).withAlpha (0.18f));
         for (int line = 0; line < 5; ++line) g.drawLine ((float) x+5+line*3, 16, (float) x+7+line*3, 702, 0.6f);
     }
-    text (g, "ABSoft", { 45, 12, 72, 18 }, 14, turquoise, juce::Justification::centredLeft);
+    text (g, JucePlugin_Manufacturer, { 45, 12, 171, 18 }, 14, turquoise, juce::Justification::centredLeft);
     text (g, "Zenoclone", { 45, 30, 171, 26 }, 25, cream, juce::Justification::centredLeft);
     text (g, "IN", { 592, 22, 22, 20 }, 10, cream);
     text (g, "OUT", { 681, 22, 28, 20 }, 10, cream);

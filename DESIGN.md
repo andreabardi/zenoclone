@@ -1,5 +1,5 @@
 ---
-name: ABSoft Zenoclone
+name: Zenoclone di Andrea Bardi
 description: Sistema visivo estratto dall'editor Windows VST3 JUCE esistente.
 colors:
   ink: "#121a2c"
@@ -66,7 +66,7 @@ components:
     rounded: "{rounded.footswitch-strip}"
 ---
 
-# Design System: ABSoft Zenoclone
+# Design System: Zenoclone di Andrea Bardi
 
 ## Overview
 
@@ -76,7 +76,7 @@ Questo documento registra l'implementazione, non propone un redesign né una
 metafora aggiuntiva: campi viola e turchesi su base blu notte, manopole crema
 smerlate, footswitch metallici e fianchetti in legno.
 
-Il nome è Zenoclone, il produttore ABSoft. Robot e pianeta sono disegni
+Il nome è Zenoclone, il produttore Andrea Bardi. Robot e pianeta sono disegni
 vettoriali originali: il plugin non incorpora la fotografia né il marchio JAM.
 La piattaforma è Windows VST3 con componenti JUCE nativi, non una pagina web.
 
@@ -127,7 +127,7 @@ logiche della tela a 100%, non CSS o pixel fisici garantiti.
 - **Label / rear-label:** nomi dei parametri, stile Bold.
 - **Footswitch-label:** didascalie e stato ON/OFF, stile Bold.
 
-ABSoft è a 14 unità Bold; il sottotitolo rear è a 13 Bold.
+Andrea Bardi è a 14 unità Bold; il sottotitolo rear è a 13 Bold.
 Annotazioni e nomi dei canali sono a 10–11 Bold. ComboBox, campi e pulsanti
 non ridisegnati mantengono la tipografia del LookAndFeel JUCE.
 Non esiste una scala tipografica proporzionale dichiarata né un tracking fissato.
@@ -220,7 +220,7 @@ I due screenshot non dimostrano hover, hold, focus o navigazione tastiera.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** preservare la fotografia fissata come riferimento e l'identità ABSoft Zenoclone.
+- **Do** preservare la fotografia fissata come riferimento e l'identità di Zenoclone di Andrea Bardi.
 - **Do** mantenere scala uniforme e rapporto 5:3 nelle quattro dimensioni disponibili.
 - **Do** distinguere stato acceso/spento anche con testo e conservare i segnali di focus.
 - **Do** verificare interazioni e leggibilità nella DAW Windows oltre agli screenshot.

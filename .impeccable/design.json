@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-11T15:59:48+01:00",
-  "title": "Design System: ABSoft Zenoclone",
+  "title": "Design System: Zenoclone di Andrea Bardi",
   "components": [
     { "name": "Manopola", "kind": "custom", "refersTo": "rotary", "description": "Slider JUCE rotativo, doppio clic default, focus crema; disegno disabilitato al 40% di opacità." },
     { "name": "Selettore", "kind": "input", "refersTo": "combo", "description": "ComboBox JUCE ink/cream con popup e highlight viola." },
@@ -19,7 +19,7 @@
     ],
     "rules": [],
     "dos": [
-      "Do preservare la fotografia fissata come riferimento e l'identità ABSoft Zenoclone.",
+      "Do preservare la fotografia fissata come riferimento e l'identità di Zenoclone di Andrea Bardi.",
       "Do mantenere scala uniforme e rapporto 5:3 nelle quattro dimensioni disponibili.",
       "Do distinguere stato acceso/spento anche con testo e conservare i segnali di focus.",
       "Do verificare interazioni e leggibilità nella DAW Windows oltre agli screenshot."

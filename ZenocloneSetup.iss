@@ -2,9 +2,10 @@
 [Setup]
 AppName=Zenoclone
 AppVersion=0.0.2
-AppPublisher=ABSoft
+AppPublisher=Andrea Bardi
+VersionInfoCompany=Andrea Bardi
 DefaultDirName={commonpf}\Common Files\VST3
-DefaultGroupName=ABSoft
+DefaultGroupName=Andrea Bardi
 OutputDir=.
 OutputBaseFilename=Zenoclone-0.0.2-Win64-Setup
 ArchitecturesInstallIn64BitMode=x64compatible

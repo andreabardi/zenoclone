@@ -1,5 +1,5 @@
 # ==============================================================================
-#  ABSoft Zenoclone
+#  Zenoclone by Andrea Bardi
 #  Multieffetto VST3 (emulazione del JAM Pedals Zenotron) — solo Windows.
 #  JUCE 9.0.7 (versione fissa, vendored in third_party/JUCE).
 # ==============================================================================
@@ -26,7 +26,8 @@ endif()
 
 juce_add_plugin(Zenoclone
     VERSION ${PROJECT_VERSION}
-    COMPANY_NAME "ABSoft"
+    COMPANY_NAME "Andrea Bardi"
+    BUNDLE_ID "com.ABSoft.Zenoclone"
     PRODUCT_NAME "Zenoclone"
     DESCRIPTION "Emulazione del multieffetto JAM Pedals Zenotron"
     IS_SYNTH FALSE
@@ -71,7 +72,8 @@ target_sources(ZenocloneTests PRIVATE tests/DSPTests.cpp source/PluginProcessor.
     source/PluginEditor.cpp source/parameters/ParameterLayout.cpp)
 target_include_directories(ZenocloneTests PRIVATE source)
 target_compile_definitions(ZenocloneTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-    JucePlugin_Name="Zenoclone")
+    JucePlugin_Name="Zenoclone"
+    JucePlugin_Manufacturer="$<TARGET_PROPERTY:Zenoclone,JUCE_COMPANY_NAME>")
 target_link_libraries(ZenocloneTests PRIVATE juce::juce_audio_utils juce::juce_dsp
     juce::juce_recommended_config_flags)
 add_test(NAME ZenocloneTests COMMAND ZenocloneTests)

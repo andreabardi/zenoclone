@@ -1,6 +1,6 @@
 # Zenoclone
 
-Zenoclone is a Windows VST3 audio plugin by ABSoft, written in C++20 with JUCE. The
+Zenoclone is a Windows VST3 audio plugin by Andrea Bardi, written in C++20 with JUCE. The
 project is inspired by the JAM Pedals Zenotron analog multi-effect unit. Zenoclone is
 independent software: see [NOTICE.md](NOTICE.md).
 
@@ -61,8 +61,7 @@ The build does not install the plugin into system folders.
 Any old `ABSoft Zenoclone.vst3` bundle in the `build/` directory belongs to earlier
 scaffolding and is not an up-to-date product.
 
-Latest verification: configuration, build and CTest Debug/Release finished with exit
-code 0; name `Zenoclone`, manufacturer `ABSoft`, version `0.0.2`.
+Release metadata: name `Zenoclone`, manufacturer `Andrea Bardi`, version `0.0.2`.
 The bundle contains the x64 DLL and `Contents\Resources\moduleinfo.json`.
 Incremental linking is disabled on the VST3 target only for Debug to avoid an `.ilk`
 file inside the bundle.
