@@ -1,4 +1,6 @@
-# NOTICE
+# Zenoclone 1.0.0
+
+Copyright © 2026 Andrea Bardi (ABSoft).
 
 Zenoclone is an independent software project developed by ABSoft and is not affiliated
 with, endorsed by, or sponsored by JAM Pedals. "JAM Pedals", "Zenotron", "TubeDreamer",
@@ -75,10 +77,9 @@ audio the user feeds into the plugin.
 ## Software licence
 
 Zenoclone is free software: you can redistribute it and/or modify it under the terms of the
-GNU Affero General Public License as published by the Free Software Foundation, either
-version 3 of the License, or (at your option) any later version (see [LICENSE](LICENSE)).
-The complete corresponding source code of Zenoclone is available in this repository, which
-is the intended way of satisfying the source-code obligations of that licence.
+GNU Affero General Public License version 3 only (AGPL-3.0-only). See [LICENSE](LICENSE),
+including sections 15–17 on warranty and liability. The Windows installer includes
+the corresponding source under `Source`. See also https://github.com/andreabardi/zenoclone.
 
 Zenoclone is distributed in the hope that it will be useful, but **without any warranty**;
 without even the implied warranty of merchantability or fitness for a particular purpose.
@@ -87,9 +88,10 @@ or commercial production is permitted under the licence; ABSoft accepts no liabi
 damages, lost recordings, lost sessions, lost equipment or any other consequence of use.
 
 Third-party components keep their own licences. JUCE 9.0.7 is vendored in
-`third_party/JUCE` and is used under AGPLv3; the STEINBERG VST3 SDK bundled inside that
-JUCE copy keeps its own Steinberg licence terms, which permit implementing the VST3
-interface. See `third_party/JUCE/LICENSE.md` and `third_party/JUCE/JUCE.spdx.json` for the
+`third_party/JUCE` and is used under AGPLv3. The bundled VST3 SDK uses the MIT licence
+(see VST3-SDK-MIT.txt in the installation directory). VST is a trademark of Steinberg
+Media Technologies GmbH. This software is based in part on the work of the Independent
+JPEG Group. See `third_party/JUCE/LICENSE.md` and `third_party/JUCE/JUCE.spdx.json` for the
 full inventory. Complying with AGPLv3 for the combined work is the responsibility of every
 redistributor.
 

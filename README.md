@@ -6,7 +6,7 @@ independent software: see [NOTICE.md](NOTICE.md).
 
 ## Status
 
-DSP prototype built in Debug and Release for Windows x64: TubeDreamer → Waterfall →
+Zenoclone 1.0.0 for Windows x64: TubeDreamer → Waterfall →
 Delay Llama chain, 56 APVTS v2 parameters, state management, tap/sync, MIDI expression
 and 32 factory preset proposals. Native editor inspired by outboard hardware: DL/WF/TD
 panels, cream knobs, wooden side cheeks, five footswitches, factory selector, Load/Save
@@ -61,7 +61,7 @@ The build does not install the plugin into system folders.
 Any old `ABSoft Zenoclone.vst3` bundle in the `build/` directory belongs to earlier
 scaffolding and is not an up-to-date product.
 
-Release metadata: name `Zenoclone`, manufacturer `Andrea Bardi`, version `0.0.2`.
+Release metadata: name `Zenoclone`, manufacturer `Andrea Bardi`, version `1.0.0`.
 The bundle contains the x64 DLL and `Contents\Resources\moduleinfo.json`.
 Incremental linking is disabled on the VST3 target only for Debug to avoid an `.ilk`
 file inside the bundle.
@@ -112,7 +112,7 @@ with the new one, then reload/rescan the plugin.
 
 ## License and third-party notices
 
-Zenoclone is licensed under the GNU Affero General Public License v3.0 (see
+Zenoclone is licensed under the GNU Affero General Public License version 3 only (`AGPL-3.0-only`, see
 [LICENSE](LICENSE)); the source code of the plugin is in this repository.
 
 JUCE **9.0.7** is included in `third_party/JUCE`; CMake checks the version.
@@ -126,3 +126,13 @@ JUCE is available under AGPLv3 or a commercial JUCE licence. Zenoclone is distri
 under AGPLv3, which is compatible with using JUCE under AGPLv3; see
 `third_party/JUCE/LICENSE.md`. Trademark and product-name usage is covered by
 [NOTICE.md](NOTICE.md).
+
+The Windows installer includes the build sources in `Program Files\Zenoclone\Source`.
+Copy that directory to a writable location, extract `JUCE-9.0.7.zip` there
+to restore `third_party/JUCE`, and run the Release build above.
+To package a clean Git checkout after building, run:
+
+```powershell
+git archive --format=zip -o build/JUCE-9.0.7.zip HEAD third_party/JUCE
+iscc ZenocloneSetup.iss
+```

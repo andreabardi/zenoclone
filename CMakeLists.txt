@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(Zenoclone VERSION 0.0.2 LANGUAGES C CXX)
+project(Zenoclone VERSION 1.0.0 LANGUAGES C CXX)
 
 # Il progetto è costruito esclusivamente per Windows (formato VST3).
 if(NOT WIN32)
